@@ -67,5 +67,5 @@ Kullanıcının kartında "ESP32D" yazıyor. Bu, ESP32-WROOM-32D modüllü bir D
 - Donanımla ilgili bir varsayım yaparsan (eksen yönü, işaret, kablo) kodda `// DOGRULA:` yorumu bırak ve kullanıcıya söyle.
 - **Motoru ilk kez döndüren ya da dengeyi açan kodu yüklemeden önce uyar:** tekerler havada ya da robot elde tutuluyor, acil stop elin altında olmalı.
 - Ölçülen değerler gelince `config.h`'yi ve ilgili `docs/` dosyasını güncelle, `docs/06_karar_kaydi.md`'ye bir satır ekle.
-- Kütle değişti: iki IBT-2 robota ~130 g ekledi. Denge kazançları (`K_*`, `FL_*`) 969 g için hesaplandı. Yerleşim ve kütle ölçülünce yeniden hesapla (`reference/sim_python`).
+- Kütle 1057 g (21.12 tartıldı). Denge kazançları (`K_*`, `FL_*`) 969 g için hesaplandı; 1057 g ile fark %2, değiştirilmedi (`docs/06`). Gerçek robotta sorun çıkarsa `reference/sim_python` ile yeniden hesapla.
 - Derleme: `pio run`. Yükleme: `pio run -t upload`. Seri: `pio device monitor -b 115200`. Yüklerken pil kapalı ya da acil stop basılı olsun.
