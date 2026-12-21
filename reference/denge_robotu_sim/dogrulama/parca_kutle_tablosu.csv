@@ -1,0 +1,26 @@
+parca,grup,kutle_g,sekil,boyut_mm,x_mm,y_mm,z_mm
+Motor sol (JGA25-370 + enkoder),tahrik,95.0,cyl,Ø25 x 73 (y ekseni),0.0,41.5,0.0
+Motor sag (JGA25-370 + enkoder),tahrik,95.0,cyl,Ø25 x 73 (y ekseni),0.0,-41.5,0.0
+Motor kelepcesi sol,sasi,10.0,box,30 x 12 x 32,0.0,65.0,0.0
+Motor kelepcesi sag,sasi,10.0,box,30 x 12 x 32,0.0,-65.0,0.0
+Yan duvar sol (motor tasiyici),sasi,12.5,box,90 x 4 x 40,0.0,77.0,20.0
+Yan duvar sag (motor tasiyici),sasi,12.5,box,90 x 4 x 40,0.0,-77.0,20.0
+Alt kat plaka,sasi,45.0,box,90 x 150 x 4,0.0,0.0,20.0
+Sarj kontaklari + IR alici (on yuz),istasyon,20.0,box,12 x 60 x 20,51.0,0.0,10.0
+Motor surucu TB6612 + sigorta,elektronik,20.0,box,40 x 40 x 12,0.0,40.0,28.0
+Buck regulator + ana anahtar,elektronik,20.0,box,40 x 40 x 15,0.0,-40.0,29.5
+IMU,elektronik,3.0,box,20 x 16 x 4,0.0,0.0,26.0
+ESP32 DevKit,elektronik,12.0,box,28 x 55 x 13,20.0,0.0,45.0
+Sarj modulu,elektronik,15.0,box,25 x 40 x 10,-25.0,0.0,45.0
+"Konnektorler, pin header",elektronik,5.0,box,60 x 60 x 10,0.0,0.0,40.0
+Kablolar (dagitik),elektronik,30.0,box,80 x 140 x 60,0.0,0.0,50.0
+2S 18650 paket + BMS (orta kat alti),enerji,110.0,box,37 x 70 x 19,0.0,0.0,77.5
+"Dikme 1 (M3, 121 mm)",sasi,10.0,cyl,Ø5 x 121 (z ekseni),38.0,68.0,82.5
+Dikme 2,sasi,10.0,cyl,Ø5 x 121 (z ekseni),38.0,-68.0,82.5
+Dikme 3,sasi,10.0,cyl,Ø5 x 121 (z ekseni),-38.0,68.0,82.5
+Dikme 4,sasi,10.0,cyl,Ø5 x 121 (z ekseni),-38.0,-68.0,82.5
+Orta kat plaka,sasi,50.0,box,90 x 150 x 4,0.0,0.0,90.0
+Ust kat plaka,sasi,45.0,box,90 x 150 x 4,0.0,0.0,145.0
+Ilac kutusu tepsisi (duvarli),yuk,30.0,box,80 x 120 x 20,0.0,0.0,157.0
+Acil stop butonu,elektronik,15.0,cyl,Ø22 x 30 (z ekseni),-35.0,50.0,162.0
+Ilac kutusu (100x50x25 mm),yuk,35.0,box,50 x 100 x 25,0.0,0.0,159.5
