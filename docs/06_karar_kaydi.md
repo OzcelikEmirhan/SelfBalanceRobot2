@@ -26,6 +26,8 @@
 | 21.12.2026 | Motor yönü: MOT_L_DIR = −1, MOT_R_DIR = +1 (önceki tahmin +1 / −1 ikisi de tersti) | Tekerler havada %20 ileri/geri, yön enkoderden: sol ham + → geri, sağ ham + → ileri; her komutta yalnız doğru teker döndü | — |
 | 21.12.2026 | Ölü bölge motor ve yön başına ayrı (V_DB_*): sol 0,84 V, sağ ileri 1,68 V / geri 1,38 V; telafide durma değeri | Havada rampa ölçümü: sağ motor %13,5–16'da, sol %8'de kalkıyor; mekanik sürtünme bulunamadı (dişli kutusu farkı). Tek V_DEADBAND (0,55 V, tahmin) yetmez | Tek ortak ölü bölge |
 | 21.12.2026 | PWM 20 kHz → **5 kHz**; ölü bölge 5 kHz'te: sol 0,24 V, sağ ileri 0,48 / geri 0,36 V (önceki satırdaki 20 kHz değerlerinin yerine) | Aynı ölçüm 5/10/20 kHz'te: kayıp periyot başına sabit süre (sol ~3,5 µs, sağ ~6,5 µs), yani sürücüden; 5 kHz'te iki motor aynı ve doğrusal. 'Sağ dişli sıkı' yorumu yanlıştı. Ses farkı duyulmadı | 10 kHz (sağ/sol farkı kalıyor), 20 kHz (sağ %10'da dönmüyor) |
+| 21.12.2026 | Güvenlik (adım 5): eğim kesmesi controlTask'ta aynı adımda, watchdog supervisor'da (çekirdek 0, 15 ms), IMU kaybı 20 ms / 3 ardışık I2C hatası; kesme kilitli, yeniden açma komutla ve \|θ\| < 10° | Test: öne +25,0° ve geriye −25,0°'de ilk aşan adımda EN = 0; dik konumda kilit tuttu; 300 ms takılmada supervisor 15,4 ms'de kesti. Adım en çok 0,83 ms, INT→PWM 0,83 ms (takılma sonrası tek adım 1,25 ms) | Yalnız ESP-IDF görev watchdog'u (5 s, çok yavaş) |
+| 21.12.2026 | IMU_TH0_DEG_INIT = −21,9° (tahmin −19°) | 'Z' ölçümü, robot elde dik tutulurken. Gerçek denge noktası 6. adımda kalibre edilip NVS'e yazılacak | — |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)

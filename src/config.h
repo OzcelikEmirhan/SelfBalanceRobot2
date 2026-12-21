@@ -90,7 +90,8 @@ constexpr float IMU_YAW_SIGN     = 1.0f;  // sola donus pozitif.  DOGRULA: olcul
 // Egim: th = th_acc - th0 (yatiklik egim ekseni etrafinda oldugu icin tam duzeltme).
 // Sapma: X tam dusey degil -> yaw_rate = cos(th0)*gx - sin(th0)*gz ile dondurulecek (yoksa ~%5 eksik).
 // Denge noktasi th0 kalibrasyonla olculup NVS'e yazilacak; buradaki deger yalniz ilk tahmin.
-constexpr float IMU_TH0_DEG_INIT = -19.0f; // DOGRULA: kalibrasyonla olc
+constexpr float IMU_TH0_DEG_INIT = -21.9f; // 21.12 'Z' olcumu, robot elde "dik" tutulurken. DOGRULA: gercek denge noktasi
+                                           // (agirlik merkezi aks ustunde) denge adiminda kalibre edilip NVS'e yazilacak
 
 // ---------- Kestirim ----------
 constexpr float CF_ALPHA     = 0.995f;   // egim tamamlayici filtre (tau ~1 s)
