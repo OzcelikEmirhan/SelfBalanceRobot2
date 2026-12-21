@@ -24,7 +24,7 @@ static pcnt_unit_handle_t makeQuadUnit(int pinA, int pinB) {
   ESP_ERROR_CHECK(pcnt_new_unit(&uc, &u));
 
   pcnt_glitch_filter_config_t fc = {};
-  fc.max_glitch_ns = 1000;                // 1 us'den kisa darbeler gurultu
+  fc.max_glitch_ns = ENC_GLITCH_NS;       // config.h: bu sureden kisa darbeler gurultu
   ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(u, &fc));
 
   pcnt_chan_config_t ca = {};

@@ -100,7 +100,7 @@ static pcnt_unit_handle_t makeQuadUnit(int pinA, int pinB) {
   uc.low_limit = -30000; uc.high_limit = 30000; uc.flags.accum_count = 1;
   pcnt_unit_handle_t u = nullptr;
   ESP_ERROR_CHECK(pcnt_new_unit(&uc, &u));
-  pcnt_glitch_filter_config_t fc = {}; fc.max_glitch_ns = 1000;
+  pcnt_glitch_filter_config_t fc = {}; fc.max_glitch_ns = ENC_GLITCH_NS;
   ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(u, &fc));
   pcnt_chan_config_t ca = {}; ca.edge_gpio_num = pinA; ca.level_gpio_num = pinB;
   pcnt_chan_config_t cb = {}; cb.edge_gpio_num = pinB; cb.level_gpio_num = pinA;

@@ -67,7 +67,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   float u0, uL, uR;           // V
   float wL, wR;               // teker bagil hizi rad/s
   bool  ready;
-  uint32_t stepMaxUs, imuTimeouts, i2cErrors;
+  uint32_t stepMaxUs, imuTimeouts, i2cErrors, staleReads;
 };
 static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, 1.0f, true, true, 1.0f};
 static Snapshot snap = {};
@@ -113,7 +113,7 @@ static pcnt_unit_handle_t makeQuadUnit(int pinA, int pinB) {
   uc.low_limit = -30000; uc.high_limit = 30000; uc.flags.accum_count = 1;
   pcnt_unit_handle_t u = nullptr;
   ESP_ERROR_CHECK(pcnt_new_unit(&uc, &u));
-  pcnt_glitch_filter_config_t fc = {}; fc.max_glitch_ns = 1000;
+  pcnt_glitch_filter_config_t fc = {}; fc.max_glitch_ns = ENC_GLITCH_NS;
   ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(u, &fc));
   pcnt_chan_config_t ca = {}; ca.edge_gpio_num = pinA; ca.level_gpio_num = pinB;
   pcnt_chan_config_t cb = {}; cb.edge_gpio_num = pinB; cb.level_gpio_num = pinA;
@@ -148,7 +148,11 @@ static bool readRegs(uint8_t reg, uint8_t* buf, size_t n) {
 }
 
 static TaskHandle_t ctrlHandle = nullptr;
+static volatile int64_t lastIntUs = 0;
 static void IRAM_ATTR onImuInt() {
+  int64_t now = esp_timer_get_time();
+  if (now - lastIntUs < IMU_INT_MIN_US) return;   // cift tetik suzgeci
+  lastIntUs = now;
   BaseType_t hp = pdFALSE;
   vTaskNotifyGiveFromISR(ctrlHandle, &hp);
   if (hp) portYIELD_FROM_ISR();
@@ -182,7 +186,7 @@ static void controlTask(void*) {
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
   float wL = 0, wR = 0;
   float u0 = 0, uL = 0, uR = 0;
-  uint32_t steps = 0, imuTimeouts = 0, i2cErrors = 0, i2cRun = 0, stepMaxUs = 0;
+  uint32_t steps = 0, imuTimeouts = 0, i2cErrors = 0, i2cRun = 0, stepMaxUs = 0, staleReads = 0;
   uint32_t uprightSteps = 0;
   int64_t lastGoodUs = esp_timer_get_time();
   uint32_t lastSeq = 0;
@@ -201,8 +205,12 @@ static void controlTask(void*) {
     portENTER_CRITICAL(&spMux); my = sp; portEXIT_CRITICAL(&spMux);
 
     // ---- olcum ----
-    bool imuOk = gotInt && readRegs(0x3B, b, 14);
-    if (gotInt && !imuOk) { i2cErrors++; i2cRun++; }
+    uint8_t bb[15];                                   // bb[0] = INT_STATUS (0x3A), okununca temizlenir
+    bool readOk = gotInt && readRegs(0x3A, bb, 15);
+    if (gotInt && !readOk) { i2cErrors++; i2cRun++; }
+    if (readOk && (bb[0] & 0x01) == 0) staleReads++;  // INT geldi ama yeni veri yok
+    bool imuOk = readOk && (bb[0] & 0x01);
+    memcpy(b, bb + 1, 14);
     const float th0r = my.th0Deg * DEG2RAD;
     if (imuOk) {
       i2cRun = 0; lastGoodUs = t0;
@@ -221,7 +229,7 @@ static void controlTask(void*) {
       if (!thInit) { th = thAcc; thInit = true; }
       else th = CF_ALPHA * (th + thd * TS) + (1.0f - CF_ALPHA) * thAcc;
       // sapma hizi: X tam dusey degil, th0 kadar dondur (config.h notu)
-      yawRate = IMU_YAW_SIGN * (cosf(th0r) * g[IMU_GYRO_YAW] - sinf(th0r) * g[IMU_AX_FWD]);  // gyro ileri ekseni (Z)
+      yawRate = IMU_YAW_SIGN * (cosf(th0r) * g[IMU_GYRO_YAW] - sinf(th0r) * IMU_FWD_SIGN * g[IMU_AX_FWD]);  // gyro ileri ekseni
     }
     int cL = 0, cR = 0;
     pcnt_unit_get_count(unitL, &cL); pcnt_unit_get_count(unitR, &cR);
@@ -310,7 +318,7 @@ static void controlTask(void*) {
     s.x = x; s.v = v; s.psi = psi * RAD2DEG; s.yawRate = yawRate;
     s.u0 = u0; s.uL = uL; s.uR = uR; s.wL = wL; s.wR = wR;
     s.ready = thInit && nb >= BIAS_SAMPLES;
-    s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors;
+    s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
   }
 }
@@ -433,8 +441,9 @@ static void serialTask(void*) {
     }
     if (now - lastSlow >= 5000) {
       lastSlow = now;
-      Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu\n",
-                    (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors);
+      Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu\n",
+                    (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
+                    (unsigned long)s.staleReads, (unsigned long)s.steps);
     }
     vTaskDelay(pdMS_TO_TICKS(2));
   }

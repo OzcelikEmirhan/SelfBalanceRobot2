@@ -4,6 +4,7 @@
 // seri cikti cekirdek 0'da, veri portMUX ile kopyalanir (kural 3).
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_timer.h>
 #include "../config.h"
 
 // ---------- MPU6050 kayitlari ----------
@@ -35,7 +36,7 @@ struct ImuSnap {
   float gx, gy, gz;      // deg/s, sifir hatasi cikarilmis
   float bx, by, bz;      // gyro sifir hatasi, deg/s
   float tempC;
-  uint32_t samples, intTimeouts, i2cErrors;
+  uint32_t samples, intTimeouts, i2cErrors, staleReads;
   bool biasDone;
 };
 static ImuSnap snap = {};
@@ -51,7 +52,11 @@ static volatile int foundCount = 0;
 static TaskHandle_t imuTaskHandle = nullptr;
 static volatile uint32_t intCount = 0;
 
+static volatile int64_t lastIntUs = 0;
 static void IRAM_ATTR onImuInt() {
+  int64_t now = esp_timer_get_time();
+  if (now - lastIntUs < IMU_INT_MIN_US) return;   // cift tetik suzgeci
+  lastIntUs = now;
   intCount = intCount + 1;
   BaseType_t hp = pdFALSE;
   vTaskNotifyGiveFromISR(imuTaskHandle, &hp);
@@ -110,11 +115,13 @@ static void imuTask(void*) {
   double sx = 0, sy = 0, sz = 0;
   int nb = 0;
   float bx = 0, by = 0, bz = 0;
-  uint32_t samples = 0, timeouts = 0, errs = 0;
-  uint8_t b[14];
+  uint32_t samples = 0, timeouts = 0, errs = 0, stale = 0;
+  uint8_t bb[15];
+  uint8_t* b = bb + 1;   // bb[0] = INT_STATUS (0x3A): okununca temizlenir
   for (;;) {
     if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20)) == 0) timeouts++;
-    if (!readRegs(REG_ACCEL_X_H, b, 14)) { errs++; continue; }
+    if (!readRegs(REG_ACCEL_X_H - 1, bb, 15)) { errs++; continue; }
+    if ((bb[0] & 0x01) == 0) stale++;   // INT geldi ama yeni veri yok (cift tetik)
     samples++;
     int16_t r[7];
     for (int i = 0; i < 7; i++) r[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
@@ -128,7 +135,7 @@ static void imuTask(void*) {
     s.tempC = r[3] / 340.0f + 36.53f;
     s.gx = gxr - bx; s.gy = gyr - by; s.gz = gzr - bz;
     s.bx = bx; s.by = by; s.bz = bz;
-    s.samples = samples; s.intTimeouts = timeouts; s.i2cErrors = errs;
+    s.samples = samples; s.intTimeouts = timeouts; s.i2cErrors = errs; s.staleReads = stale;
     s.biasDone = (nb >= BIAS_SAMPLES);
     portENTER_CRITICAL(&snapMux);
     snap = s;
@@ -149,7 +156,7 @@ static void printTask(void*) {
   if (initErr == 2) { Serial.println("HATA: ayar kayitlari yazilamadi."); vTaskDelete(nullptr); return; }
   Serial.println("Ayar     : 200 Hz, DLPF 44 Hz, +-500 deg/s, +-4 g, INT=DATA_RDY");
   Serial.println("ROBOTU 2 s KIPIRDATMA: gyro sifir hatasi olculuyor...");
-  Serial.println("Sutunlar: ax ay az [g] |a| | gx gy gz [deg/s] | T [C] | int_hz ornek_hz | int_kacan i2c_hata");
+  Serial.println("Sutunlar: ax ay az [g] |a| | gx gy gz [deg/s] | T [C] | int_hz ornek_hz | int_kacan i2c_hata | bos_okuma (INT'siz veri yok)");
 
   uint32_t lastInt = intCount, lastSamples = 0;
   uint32_t lastMs = millis();
@@ -170,9 +177,9 @@ static void printTask(void*) {
       biasPrinted = true;
     }
     float an = sqrtf(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
-    Serial.printf("%+6.3f %+6.3f %+6.3f %5.3f | %+7.1f %+7.1f %+7.1f | %4.1f | %5.0f %5.0f | %lu %lu\n",
+    Serial.printf("%+6.3f %+6.3f %+6.3f %5.3f | %+7.1f %+7.1f %+7.1f | %4.1f | %5.0f %5.0f | %lu %lu | %lu\n",
                   s.ax, s.ay, s.az, an, s.gx, s.gy, s.gz, s.tempC, intHz, smpHz,
-                  (unsigned long)s.intTimeouts, (unsigned long)s.i2cErrors);
+                  (unsigned long)s.intTimeouts, (unsigned long)s.i2cErrors, (unsigned long)s.staleReads);
   }
 }
 

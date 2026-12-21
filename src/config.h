@@ -43,6 +43,7 @@ constexpr int   SUP_HZ     = 50;
 constexpr int   TELEM_HZ   = 20;
 constexpr int   PWM_FREQ   = 5000;    // 21.12: 5 kHz secildi (20 kHz'de IBT-2 her periyotta ~3.5-6.5 us kaybediyor -> buyuk olu bolge)
 constexpr int   PWM_BITS   = 10;
+constexpr int   IMU_INT_MIN_US = 2000;  // 21.12 yeni MPU: INT darbesi cift tetikliyor (400 Hz, yarisi bos). Bu sureden yakin INT yok sayilir
 
 // ---------- Mekanik / motor ----------
 constexpr float WHEEL_R      = 0.025f;   // m (Ø50). DOGRULA: lastikli cap / 2
@@ -50,6 +51,7 @@ constexpr float TRACK_D      = 0.175f;   // m  sasi v3 lastik ortasi-ortasi; DOG
 constexpr float ENC_CPR      = 440.0f;   // sayim / teker turu (4x kuadratur). 21.12 olcum, 10 tur: sol +4407, sag -4402
 constexpr float ENC_L_DIR    = 1.0f;     // sol: ileri donuste sayim artiyor (olculdu 21.12)
 constexpr float ENC_R_DIR    = -1.0f;    // sag: ileri donuste sayim azaliyor, ayna takili (olculdu 21.12)
+constexpr int   ENC_GLITCH_NS = 10000;   // PCNT parazit suzgeci (en cok ~12700). 21.12: sag enkoder A hattinda us-alti parazit; gercek kenar >= ~270 us arayla
 constexpr float VBAT_DIV     = (100.0f + 27.0f) / 27.0f;
 constexpr float V_DROP       = 0.0f;     // BTS7960: sabit dusum yok
 constexpr float R_DRV        = 0.02f;    // BTS7960 ust+alt anahtar ~16 mohm (tipik)
@@ -72,26 +74,22 @@ constexpr float V_DB_R_FWD   = 0.48f;    // V
 constexpr float V_DB_R_BWD   = 0.36f;    // V  (simulasyon 0.55 V varsaymisti)
 constexpr float VBAT_LOW     = 9.9f;     // 3S dusuk pil uyarisi
 
-// ---------- IMU eksen eslemesi (21.12 olcumu: dik -> one egik) ----------
-// MPU (GY-521, WHO_AM_I = 0x72 kopya cip, MPU6050 ile ayni kayitlar). Ham eksen indeksi: 0 = X, 1 = Y, 2 = Z.
-// +X yukari, +Z ileri, +Y saga (sag el kurali tutarli).
+// ---------- IMU eksen eslemesi ----------
+// 21.12 aksam: YENI MPU (GY-521 kopya, WHO_AM_I = 0x72), kasaya DUZ yatirilarak takildi.
+// Ham eksen indeksi: 0 = X, 1 = Y, 2 = Z.  +Z yukari, +X GERI, +Y saga.
 // Egim (one pozitif):  th_acc = atan2(-IMU_FWD_SIGN * a[IMU_AX_FWD], a[IMU_AX_UP]) - th0
 //                      th_dot = IMU_PITCH_SIGN * g[IMU_GYRO_PITCH]
-// (One egilince dunyanin "yukari"si govdede arkaya kayar: a_ileri azalir.)
-// Olcum: dik a = (+0.975, +0.017, +0.332), one egik a = (+1.023, +0.006, +0.030); one egilirken gy < 0.
-constexpr int   IMU_AX_UP        = 0;     // X
-constexpr int   IMU_AX_FWD       = 2;     // Z
-constexpr float IMU_FWD_SIGN     = 1.0f;  // +Z ileri
+// Olcum: dik a = (-0.022, +0.009, +1.041), one ~15 deg egik a = (+0.274, +0.008, +1.009); one egilirken gy < 0.
+// Sapma hizi: yaw = IMU_YAW_SIGN * (cos(th0)*g[UP] - sin(th0)*IMU_FWD_SIGN*g[FWD]) (th0 kucuk: ~g[UP]).
+// (Eski MPU 19 deg arkaya yatikti: +X yukari, +Z ileri, th0 = -18.9 deg; esniyordu -> 10 Hz titresim.)
+constexpr int   IMU_AX_UP        = 2;     // Z
+constexpr int   IMU_AX_FWD       = 0;     // X
+constexpr float IMU_FWD_SIGN     = -1.0f; // +X geri
 constexpr int   IMU_GYRO_PITCH   = 1;     // Y
 constexpr float IMU_PITCH_SIGN   = -1.0f; // th_dot = -gy
-constexpr int   IMU_GYRO_YAW     = 0;     // X (yukari ekseni)
-constexpr float IMU_YAW_SIGN     = 1.0f;  // sola donus pozitif.  DOGRULA: olculmedi, sag el kuralindan
-// MPU karti govdeye arkaya yatik takili (kullanici gozlemi 21.12): dik govdede ivmeolcer egimi ~ -19 deg.
-// Egim: th = th_acc - th0 (yatiklik egim ekseni etrafinda oldugu icin tam duzeltme).
-// Sapma: X tam dusey degil -> yaw_rate = cos(th0)*gx - sin(th0)*gz ile dondurulecek (yoksa ~%5 eksik).
-// Denge noktasi th0 kalibrasyonla olculup NVS'e yazilacak; buradaki deger yalniz ilk tahmin.
-constexpr float IMU_TH0_DEG_INIT = -21.9f; // 21.12 'Z' olcumu, robot elde "dik" tutulurken. DOGRULA: gercek denge noktasi
-                                           // (agirlik merkezi aks ustunde) denge adiminda kalibre edilip NVS'e yazilacak
+constexpr int   IMU_GYRO_YAW     = 2;     // Z (yukari ekseni)
+constexpr float IMU_YAW_SIGN     = 1.0f;  // sola donus pozitif.  DOGRULA: adim 6 isaret testinde
+constexpr float IMU_TH0_DEG_INIT = -1.2f; // dik tutulurken ivmeolcer egimi. DOGRULA: denge noktasi Z/O ile, NVS'e W
 
 // ---------- Kestirim ----------
 constexpr float CF_ALPHA     = 0.995f;   // egim tamamlayici filtre (tau ~1 s)

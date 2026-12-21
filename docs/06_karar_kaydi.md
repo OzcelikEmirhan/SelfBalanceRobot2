@@ -30,6 +30,9 @@
 | 21.12.2026 | IMU_TH0_DEG_INIT = −21,9° (tahmin −19°) | 'Z' ölçümü, robot elde dik tutulurken. Gerçek denge noktası 6. adımda kalibre edilip NVS'e yazılacak | — |
 | 21.12.2026 | Kütle 1057 g (tartıldı, pil ve kablolar dahil); LQR kazançları (K_*) **değiştirilmedi** | sim_python ile 969 g → 1057 g: K en çok %2 değişiyor (modelin eski K'yı yeniden üretme hatası %3). AM yüksekliği 45–75 mm arasında K_TH en çok %7 değişiyor, bu yüzden AM ölçümü ertelendi | AM salınım testi |
 | 21.12.2026 | İlk denge (adım 6): robot dengede kalıyor ama 9–11 Hz, ±2° titreşim, u ±9 V. Gerçek denge noktası θ0 ≈ −18,9° (eski MPU). MPU kartı esniyor → yeni MPU sağlam takılacak, sonra tekrar | Kazanç ×0,5 ve ölü bölge kapalı: genlik değişmedi. Sapma kapalı ya da K_THD ×0,6: daha kötü; K_THD ×0,35: düştü. Gyro sıfırı robot hareketsizken ölçülmeli (yüklemeden sonra elde ölçülünce θ +2° kaydı) | Kazançları düşürmek (işe yaramadı) |
+| 21.12.2026 | Yeni MPU (0x72) kasaya düz takıldı: +Z yukarı, +X geri, θ̇ = −gy, sapma gz; θ0 ≈ −1,2° | Eski kart esniyordu. Dik a = (−0,02, 0,01, 1,04), öne eğik ax artıyor | — |
+| 21.12.2026 | IMU INT süzgeci: 2 ms içinde gelen ikinci INT yok sayılır (IMU_INT_MIN_US); adım 6'da INT_STATUS (0x3A) DATA_RDY kontrolü | Yeni kablolamada INT 400 Hz geliyordu, yarısında yeni veri yoktu (çift tetik). Süzgeçle 200 Hz, boş okuma 0 | INT'siz zamanlayıcıyla okuma |
+| 21.12.2026 | Enkoder PCNT süzgeci 1 → 10 µs (ENC_GLITCH_NS); ESP32'de enkoderlerin GND pini değiştirildi | Sağ A hattında dokunmadan binlerce µs-altı kenar, bir ara dört hat birden kesildi. GND pini değişince iki enkoder temiz (sol +466, sağ −521 / ~1 tur; kablo oynarken sayım sabit). Enkoder 3V3 ucunda 2,9 V ölçüldü (ESP32'de 3,3): bir bağlantıda direnç var, izlenecek | Yalnız yazılım süzgeci (kopmayı çözmez) |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)
