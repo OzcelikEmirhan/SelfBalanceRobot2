@@ -57,6 +57,7 @@ struct Setpoint {             // cekirdek 0 -> 1
   bool     yawOn;
   bool     dbOn;              // olu bolge telafisi
   float    thdScale;          // yalniz K_THD carpani (deneme)
+  float    uLpfHz;            // u0 alcak geciren kesim frekansi, 0 = kapali (deneme)
 };
 struct Snapshot {             // cekirdek 1 -> 0
   uint32_t steps;
@@ -68,8 +69,12 @@ struct Snapshot {             // cekirdek 1 -> 0
   float wL, wR;               // teker bagil hizi rad/s
   bool  ready;
   uint32_t stepMaxUs, imuTimeouts, i2cErrors, staleReads;
+  uint32_t thdCross, balSteps;  // DENGE'de thd isaret degisimi sayisi ve adim sayisi (titresim frekansi)
+  uint16_t imuPwr;            // IMU kayipken okunan PWR_MGMT_1 (0x40 = uyku: MPU sifirlandi), 0xFFFF = I2C cevap yok
+  uint8_t  imuIntPin;         // IMU kayipken INT pini seviyesi
+  uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
 };
-static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, 1.0f, true, true, 1.0f};
+static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, 1.0f, true, true, 1.0f, 0.0f};
 static Snapshot snap = {};
 static portMUX_TYPE spMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
@@ -147,6 +152,12 @@ static bool readRegs(uint8_t reg, uint8_t* buf, size_t n) {
   return true;
 }
 
+// saat + 200 Hz, DLPF 3, +-500 dps, +-4 g, INT = DATA_RDY. Yalniz controlTask cagirir (kural 2).
+static bool mpuConfig() {
+  return writeReg(0x6B, 0x01) && writeReg(0x19, 4) && writeReg(0x1A, 3) && writeReg(0x1B, 1 << 3) &&
+         writeReg(0x1C, 1 << 3) && writeReg(0x37, 0x00) && writeReg(0x38, 0x01);
+}
+
 static TaskHandle_t ctrlHandle = nullptr;
 static volatile int64_t lastIntUs = 0;
 static void IRAM_ATTR onImuInt() {
@@ -166,8 +177,7 @@ static void controlTask(void*) {
   bool ok = readRegs(0x75, &who, 1);
   ok = ok && writeReg(0x6B, 0x80); vTaskDelay(pdMS_TO_TICKS(100));
   ok = ok && writeReg(0x6B, 0x01); vTaskDelay(pdMS_TO_TICKS(10));
-  ok = ok && writeReg(0x19, 4) && writeReg(0x1A, 3) && writeReg(0x1B, 1 << 3) && writeReg(0x1C, 1 << 3);
-  ok = ok && writeReg(0x37, 0x00) && writeReg(0x38, 0x01);
+  ok = ok && mpuConfig();
   initErr = ok ? 0 : 1;
   if (!ok) { vTaskDelete(nullptr); return; }
   pinMode(PIN_IMU_INT, INPUT);
@@ -182,6 +192,9 @@ static void controlTask(void*) {
   float bias[3] = {0, 0, 0}; double bsum[3] = {0, 0, 0}; int nb = 0;
   float yawRate = 0, psi = 0, psiCmd = 0, yawI = 0;
   float x = 0, v = 0, x0 = 0;
+  float uF = 0;                       // suzulmus u0
+  uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
+  uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0; int64_t lastDiagUs = 0;
   float xHist[VEL_WIN + 1] = {0}; int xIdx = 0;
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
   float wL = 0, wR = 0;
@@ -252,6 +265,16 @@ static void controlTask(void*) {
                    : (thInit && fabsf(th) > TILT_CUTOFF_DEG) ? CUT_TILT : CUT_NONE;
     if (cutNow != CUT_NONE) {
       enOff();
+    }
+    // IMU 100 ms'dir yoksa (motorlar zaten kapali): nedenini oku, MPU uyuduysa yeniden ayarla
+    if (!gotInt && (t0 - lastGoodUs) > 100000 && (t0 - lastDiagUs) > 100000) {
+      lastDiagUs = t0;
+      uint8_t pm = 0;
+      imuPwr = readRegs(0x6B, &pm, 1) ? pm : 0xFFFF;
+      imuIntPin = digitalRead(PIN_IMU_INT);
+      if (imuPwr != 0xFFFF && (pm & 0x40) && mpuConfig()) imuReinit++;
+    }
+    if (cutNow != CUT_NONE) {
       if (mode == M_BAL || mode == M_SIGN || mode == M_ARMED) {
         if (mode != M_ARMED || cutNow != CUT_TILT) { mode = M_FALLEN; cutReason = cutNow; }
       }
@@ -271,6 +294,7 @@ static void controlTask(void*) {
         cL0 = cL; cR0 = cR; x0 = WHEEL_R * thRad;
         x = 0; v = 0; for (float& h : xHist) h = 0;
         psi = 0; psiCmd = 0; yawI = 0;
+        uF = 0;
       }
     }
 
@@ -283,6 +307,14 @@ static void controlTask(void*) {
       uL = u0; uR = u0;
     } else if (mode == M_BAL) {
       u0 = -gs * (K_X * x + K_V * v + K_TH * thRad + my.thdScale * K_THD * thdRad);
+      if (my.uLpfHz > 0.0f) {                                  // birinci derece alcak geciren (deneme)
+        float a = 1.0f - expf(-2.0f * PI * my.uLpfHz * TS);
+        uF += a * (u0 - uF); u0 = uF;
+      } else uF = u0;
+      balSteps++;
+      bool pos = thd > 0.0f;
+      if (balSteps > 1 && pos != thdPos) thdCross++;
+      thdPos = pos;
       float delta = 0;
       if (my.yawOn) {
         float ePsi = clampf(psiCmd - psi, -YAW_E_LIM, YAW_E_LIM);
@@ -319,6 +351,8 @@ static void controlTask(void*) {
     s.u0 = u0; s.uL = uL; s.uR = uR; s.wL = wL; s.wR = wR;
     s.ready = thInit && nb >= BIAS_SAMPLES;
     s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
+    s.thdCross = thdCross; s.balSteps = balSteps;
+    s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
   }
 }
@@ -349,14 +383,14 @@ static void serialTask(void*) {
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
   Serial.printf("K = [%.2f %.2f %.2f %.3f] x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
                 K_X, K_V, K_TH, K_THD, gs, th0, yawOn ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
-  Serial.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | Y sapma");
+  Serial.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge");
   Serial.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
   Serial.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
   char line[24]; int n = 0;
   bool readyRep = false, wdtRep = false;
   uint8_t lastMode = 255;
-  uint32_t lastLog = 0, lastSlow = 0;
+  uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0;
   for (;;) {
     while (Serial.available()) {
       char c = Serial.read();
@@ -409,6 +443,12 @@ static void serialTask(void*) {
         portENTER_CRITICAL(&spMux); sp.thdScale = g; portEXIT_CRITICAL(&spMux);
         Serial.printf(">> K_THD carpani %.2f\n", g);
       }
+      else if (k == 'F') {
+        float f = atof(line + 1);
+        if (f != 0.0f && (f < 3.0f || f > 50.0f)) { Serial.println("?? F 0 (kapali) ya da 3..50 Hz"); continue; }
+        portENTER_CRITICAL(&spMux); sp.uLpfHz = f; portEXIT_CRITICAL(&spMux);
+        Serial.printf(">> u suzgeci %s %.1f Hz\n", f > 0 ? "acik" : "kapali", f);
+      }
       else if (k == 'D') {
         bool on;
         portENTER_CRITICAL(&spMux); sp.dbOn = !sp.dbOn; on = sp.dbOn; portEXIT_CRITICAL(&spMux);
@@ -418,7 +458,7 @@ static void serialTask(void*) {
         portENTER_CRITICAL(&spMux); sp.yawOn = !sp.yawOn; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
         Serial.printf(">> sapma kontrolu %s\n", yawOn ? "acik" : "kapali");
       }
-      else if (line[0]) Serial.println("?? komut: T B S Z + - O W G P Y D");
+      else if (line[0]) Serial.println("?? komut: T B S Z + - O W G P F Y D");
     }
 
     Snapshot s = getSnap();
@@ -441,9 +481,17 @@ static void serialTask(void*) {
     }
     if (now - lastSlow >= 5000) {
       lastSlow = now;
-      Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu\n",
+      uint32_t dc = s.thdCross - lastCross, db = s.balSteps - lastBal;
+      lastCross = s.thdCross; lastBal = s.balSteps;
+      float fOsc = db ? 0.5f * dc / (db * TS) : 0.0f;   // DENGE'deki thd isaret degisimi -> Hz
+      Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz\n",
                     (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
-                    (unsigned long)s.staleReads, (unsigned long)s.steps);
+                    (unsigned long)s.staleReads, (unsigned long)s.steps, fOsc);
+      if (s.imuTimeouts != lastTo || s.imuReinit) {
+        Serial.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu\n",
+                      s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit);
+      }
+      lastTo = s.imuTimeouts;
     }
     vTaskDelay(pdMS_TO_TICKS(2));
   }
