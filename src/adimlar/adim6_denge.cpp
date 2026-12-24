@@ -79,7 +79,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
   uint32_t busResets;         // I2C hat kurtarma sayisi
 };
-static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, true, 1.0f, 0.0f};
+static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, true, THD_SCALE_INIT, 0.0f};
 static Snapshot snap = {};
 static portMUX_TYPE spMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
@@ -482,8 +482,8 @@ static void serialTask(void*) {
   if (initTries) Out.printf("UYARI: MPU %d kez acilamadi, I2C kurtarmayla acildi\n", initTries);
   float th0, gs; bool yawOn;
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
-  Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
-                K_X, K_V, K_TH, K_THD, gs, th0, yawOn ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
+  Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f, K_THD x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
+                K_X, K_V, K_TH, K_THD, gs, THD_SCALE_INIT, th0, yawOn ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
   Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge");
   Out.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
   Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");

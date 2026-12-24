@@ -43,6 +43,7 @@
 | 24.12.2026 | Denge kazancı G 0,7 (geçici, komutla); P 1,3 belirgin fark yapmadı | G 1,0'da ±0,8°, G 0,7'de ±0,3–0,5° | — |
 | 24.12.2026 | Telefon: Wi-Fi SoftAP + WebSocket, eldiven: ESP-NOW; kod ilk depodan (SelfBalanceRobot `comm_wifi`, `comm_espnow`) `src/iletisim/comm.*`'ye taşındı, `adim7` ortamı | İlk deponun 30.11 kararı: BLE radyoyu ESP-NOW ile paylaştırır, RAM yükü; SoftAP'ta kanal robotta. Tüm iletişim görevleri çekirdek 0'da, controlTask'a dokunmuyor; veri Snapshot kopyasından. 200 Hz ayar kaydı taşınmadı (kural 3) | BLE (NimBLE) notify |
 | 24.12 | Wi-Fi: AP şimdilik şifresiz (telefon `denge2026`'yı kabul etmedi); gönderim `httpd_queue_work` ile httpd görevinden; seri çıktı WebSocket'ten metin karesi olarak da gidiyor; verici gücü 8,5 dBm; watchdog farkı işaretli | 20 dBm'de USB beslemede brownout reset görüldü. Gözetim görevi saati damgadan önce okuyunca Wi-Fi kesmeleriyle fark eksiye düşüp yanlış WATCHDOG verdi. Şifre sorunu çözülünce şifre geri konacak |
+| 24.12 | Açılış varsayılanı G 0,7 (`GAIN_SCALE_INIT`) ve K_THD × 0,8 (`THD_SCALE_INIT`) | Aynı koşuda karşılaştırma: taban u0 rms 1,66 V, θ̇ rms 23,8°/s; P 0,8'de 0,56 V, 10,2°/s, θ rms 0,24 → 0,18°. 25 Hz u süzgeci işe yaramadı. Sim gecikme payı P 0,8'de 44–49 ms (P 0,6'da 17–22). Önceki koşuda ~17 Hz titreşimle denge sırasında brownout reset oldu (ESP yalnız USB'den besli); VIN'e 470–1000 µF önerildi |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)

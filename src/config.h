@@ -107,8 +107,11 @@ constexpr float K_V     = -27.80f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); once
 constexpr float K_TH    = -58.53f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -58.99f
 constexpr float K_THD   = -6.034f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -5.952f
 // Acilista K'nin carpani (seri 'G' ile degisir). 24.12: tekerler sikilinca G 1,0'da ~13 Hz +-0,8 deg titresim,
-// G 0,7'de +-0,3..0,5 deg ve 20 s serbest denge. K_THD x1,3 (P 1.3) titresimi buyuttu, kullanma.
+// G 0,7'de +-0,3..0,5 deg ve 20 s serbest denge. K_THD x1,3 (P 1.3) titresimi buyuttu, kullanma; bkz. THD_SCALE_INIT.
 constexpr float GAIN_SCALE_INIT = 0.7f;
+// Acilista yalniz K_THD'nin ek carpani (seri 'P'). 24.12: G 0,7 ile P 0,8'de ~17 Hz titresim u0 rms 1,66 -> 0,56 V,
+// th rms 0,24 -> 0,18 deg; sim gecikme payi 44-49 ms (P 1,0: 50 ms, P 0,6: 17-22 ms, P 0,5 sinirda).
+constexpr float THD_SCALE_INIT = 0.8f;
 
 // ---------- Duz cikis (flatness) referansi: y ve turevleri y1..y4'ten ----------
 // xr = y - FL_X3*y3 ; vr = y1 - FL_X3*y4 ; thr = FL_TH2*y2 ; thdr = FL_TH2*y3
