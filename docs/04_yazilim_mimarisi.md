@@ -97,6 +97,12 @@ Robot → telefon, 20 Hz, ikili, little-endian, 27 bayt (tip 1):
 
 Telefon → robot (metin): `acil` (motorlar kapanır, B/T reddedilir), `birak`, `ileri <cm>` / `geri <cm>` (2–30), `sol <derece>` / `sag <derece>` (5–180), `dur`. Hareket komutları uygulamadaki hareket testi içindir (25.12) ve yalnız robot dengedeyken çalışır; şartnamenin eldiven testlerinde (Ö2, Ö5) hareket yalnız eldivenden verilir. Biçim telefon ekibiyle (Bilgisayar) ortak; robot tarafı belirler.
 
+## Kablosuz yazılım yükleme (25.12)
+`python3 tools/wifi_yukle.py` derler, bilgisayar robotun Wi-Fi'ına geçince `POST /guncelle` ile yükler (başlık `X-Sifre` = `OTA_PASS`), sonra `GET /surum` ile doğru yazılımın çalıştığını denetler.
+- Yalnız motorlar kapalıyken (BEKLE / DUSTU) kabul edilir. Yazma başlayınca kart her durumda yeniden başlar.
+- Yeni yazılım diğer bölüme yazılır; çalışan silinmez. İlk açılışta `OTA_CONFIRM_MS` (10 s) boyunca motorlar kilitlidir, sonra yazılım kalıcı olur. Bu süre dolmadan kart çöker ya da kapanırsa eski yazılıma döner.
+- Onay flash'a yazar ve kontrol döngüsünü duraklatır; bu yüzden denge açıkken yapılmaz (`commUpdateBegin` / `commUpdateEnd`).
+
 ## MPU6050 ayarları
 | Kayıt | Değer |
 |---|---|

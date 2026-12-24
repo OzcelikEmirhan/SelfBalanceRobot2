@@ -109,6 +109,7 @@ static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
 
 static volatile uint32_t ctrlBeatUs = 0;
 static volatile bool wdtTripped = false;
+static volatile bool updating = false;         // flash yaziliyor (kablosuz yukleme): motorlar kapali tutulur, denetleyici duraklayabilir
 static volatile bool ctrlStarted = false;
 static volatile int initErr = -1;
 static volatile int initTries = 0;   // basarisiz MPU acma denemesi sayisi (acilista)
@@ -594,7 +595,8 @@ static void supervisorTask(void*) {
     // (24.12: Wi-Fi acikken uint32 farki tasip yanlis WATCHDOG verdi).
     uint32_t beat = ctrlBeatUs;
     int32_t gap = (int32_t)((uint32_t)esp_timer_get_time() - beat);
-    if (gap > WDT_MS * 1000 && !wdtTripped) { enOff(); wdtTripped = true; }
+    if (gap > WDT_MS * 1000 && !wdtTripped && !updating) {   // updating: motorlar zaten kapali, flash yazimi donguyu duraklatir
+      enOff(); wdtTripped = true; }
     vTaskDelay(1);
   }
 }
@@ -628,6 +630,16 @@ static TeeOut Out;
 // ---------- iletisim baglantisi (hepsi cekirdek 0) ----------
 static QueueHandle_t commQ = nullptr;          // httpd / Wi-Fi gorevi -> serialTask (yalniz cekirdek 0)
 static volatile bool phoneEstop = false;       // telefondan acil stop (B/T reddedilir)
+
+bool commUpdateBegin() {                       // httpd gorevi
+  uint8_t m = getSnap().mode;
+  if (m != M_IDLE && m != M_FALLEN) return false;
+  updating = true;                             // once kilit, sonra kapat: arada verilmis B/OTO istegi de duser
+  sendMode(M_IDLE);
+  vTaskDelay(pdMS_TO_TICKS(50));
+  return true;
+}
+void commUpdateEnd() { vTaskDelay(pdMS_TO_TICKS(50)); updating = false; }   // once kontrol dongusu taze damga bassin
 
 void commOnCommand(const CommCmd& c) {         // kisa: yalniz kuyruga koy
   if (!commQ) return;
@@ -731,6 +743,7 @@ static void serialTask(void*) {
       char k = toupper(line[0]);
       Snapshot s = getSnap();
 #ifdef WITH_COMM
+      if (updating) continue;
       if ((k == 'T' || k == 'B') && phoneEstop) { Out.println("?? telefon acil stopu acik ('birak')"); continue; }
 #endif
       if (k == 'T') sendMode(M_SIGN);
@@ -853,7 +866,7 @@ static void serialTask(void*) {
     if (autoOn) {
       bool off = s.mode == M_IDLE || s.mode == M_FALLEN, hold = false;
 #ifdef WITH_COMM
-      hold = phoneEstop;
+      hold = phoneEstop || updating;
 #endif
       if (!off) offMs = now;
       if (!off || hold || !s.ready || wdtTripped || fabsf(s.th) > AUTO_TH_DEG || fabsf(s.thd) > AUTO_THD_DPS) upMs = now;

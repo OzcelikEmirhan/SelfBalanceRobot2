@@ -66,6 +66,7 @@
 | 25.12 | Eldiven robotta denendi: dört yön ve DUR doğru geldi, ileri ve geri hareketi çalıştı | Bağlantı ~10 paket/s. İki enkoder birden susunca hareket reddedildi (kablolar bastırılınca geri geldi; ortak 3V3/GND hattı şüpheli, doğrulanmadı) |
 | 25.12 | Telefondan hareket komutu: `ileri/geri <cm>`, `sol/sag <derece>`, `dur` (WebSocket metin). Eldivenle aynı yolu kullanır, en çok 30 cm (`MOVE_D_MAX`) | Kullanıcı isteği: hareket testleri uygulamadan yapılacak. Robotta ilk denemede komuttan 0,2 s sonra harekete geçti; mesafe henüz cetvelle ya da kamerayla doğrulanmadı. Eldiven testleri (Ö2, Ö5) yine eldivenle |
 | 25.12 | Telefon uygulaması bu depoya alındı (`app/`) | Kullanıcı isteği: robot ve uygulama birlikte değişsin |
+| 25.12 | Kablosuz yazılım yükleme (`/guncelle`, `tools/wifi_yukle.py`), iki bölüm ve geri dönüş | Kullanıcı isteği: USB kablosuz çalışmak. Robotta USB ile taklit edildi: onaydan önce yeniden başlatılınca eski bölüme döndü, beklenince kalıcı oldu, watchdog kesmedi. Wi-Fi üzerinden gerçek yükleme henüz denenmedi |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven: Wi-Fi kanalı 1 mi? (paket biçimi 24.12'de belirlendi)

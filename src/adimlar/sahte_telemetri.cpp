@@ -155,6 +155,9 @@ void commFillTelemetry(TelemFrame& f) {     // telemetryTask (cekirdek 0)
   f.lowBatt = s.vbat < 10.2f;
 }
 
+bool commUpdateBegin() { return true; }     // sahte kartta motor yok
+void commUpdateEnd() {}
+
 void commOnCommand(const CommCmd& c) {      // httpd / Wi-Fi gorevi: kisa
   if (commQ) xQueueSend(commQ, &c, 0);
 }

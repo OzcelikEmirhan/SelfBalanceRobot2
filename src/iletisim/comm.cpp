@@ -8,9 +8,13 @@
 #include <esp_wifi.h>
 #include <esp_now.h>
 #include <esp_http_server.h>
+#include <esp_ota_ops.h>
 #include <lwip/sockets.h>
 #include <stdarg.h>
 #include "../config.h"
+
+// Arduino cekirdegi yeni yazilimi acilir acilmaz onaylamasin; commTask OTA_CONFIRM_MS sonra onaylar.
+extern "C" bool verifyRollbackLater() { return true; }
 
 namespace {
 
@@ -237,12 +241,77 @@ esp_err_t rootHandler(httpd_req_t* req) {
   return httpd_resp_send(req, INDEX_HTML, HTTPD_RESP_USE_STRLEN);
 }
 
+// ---------------- kablosuz yazilim yukleme (tools/wifi_yukle.py) ----------------
+// POST /guncelle, baslik X-Sifre: OTA_PASS, govde firmware.bin. Calisan yazilim silinmez: digere bolume yazilir.
+// Yazma basladiktan sonra sonuc ne olursa olsun kart yeniden baslar (flash yazarken kontrol dongusu duraklar).
+esp_err_t updateError(httpd_req_t* req, const char* status, const char* msg) {
+  note("Guncelleme: %s", msg);
+  httpd_resp_set_hdr(req, "Connection", "close");
+  httpd_resp_set_status(req, status);
+  httpd_resp_sendstr(req, msg);
+  return ESP_FAIL;                  // govdenin kalani okunmadan baglanti kapanir
+}
+
+void restartSoon() { vTaskDelay(pdMS_TO_TICKS(700)); esp_restart(); }
+
+esp_err_t updateHandler(httpd_req_t* req) {
+  static uint8_t buf[2048];
+  char pass[64] = "";
+  httpd_req_get_hdr_value_str(req, "X-Sifre", pass, sizeof(pass));
+  if (strcmp(pass, OTA_PASS) != 0) return updateError(req, "403 Forbidden", "sifre yanlis");
+  const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+  if (!part || req->content_len < 100000 || req->content_len > part->size) return updateError(req, "400 Bad Request", "dosya boyu uygun degil");
+  if (!commUpdateBegin()) return updateError(req, "409 Conflict", "robot dengede: once yatir, acil stopa bas");
+
+  note("Guncelleme basladi: %u bayt -> %s", (unsigned)req->content_len, part->label);
+  esp_ota_handle_t h = 0;
+  esp_err_t e = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h);
+  size_t left = req->content_len;
+  int stalls = 0;
+  while (e == ESP_OK && left) {
+    int n = httpd_req_recv(req, (char*)buf, left < sizeof(buf) ? left : sizeof(buf));
+    if (n == HTTPD_SOCK_ERR_TIMEOUT && ++stalls < 4) continue;
+    if (n <= 0) { e = ESP_ERR_TIMEOUT; break; }
+    stalls = 0;
+    e = esp_ota_write(h, buf, n);
+    left -= n;
+  }
+  if (e == ESP_OK) e = esp_ota_end(h);                    // butunluk (SHA-256) burada denetlenir
+  else if (h) esp_ota_abort(h);
+  if (e == ESP_OK) e = esp_ota_set_boot_partition(part);
+  if (e != ESP_OK) {
+    updateError(req, "500 Internal Server Error", esp_err_to_name(e));
+    restartSoon();
+  }
+  httpd_resp_sendstr(req, "TAMAM");
+  restartSoon();
+  return ESP_OK;
+}
+
+// GET /surum: calisan yazilimin kimligi (ELF SHA-256'nin ilk 16 hanesi) ve kalici olup olmadigi
+void versionText(char* out, size_t n) {
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  const uint8_t* sha = esp_app_get_description()->app_elf_sha256;
+  esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
+  esp_ota_get_state_partition(run, &st);
+  char hex[17];
+  for (int i = 0; i < 8; i++) snprintf(hex + 2 * i, 3, "%02x", sha[i]);
+  snprintf(out, n, "%s %s %s", hex, run->label, st == ESP_OTA_IMG_PENDING_VERIFY ? "deneniyor" : "kalici");
+}
+
+esp_err_t versionHandler(httpd_req_t* req) {
+  char t[48];
+  versionText(t, sizeof(t));
+  return httpd_resp_sendstr(req, t);
+}
+
 bool startServer() {
   clientsInit();
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = WS_PORT;
   cfg.core_id = 0;                  // cekirdek 1 yalniz controlTask'in
   cfg.task_priority = 2;
+  cfg.stack_size = 8192;            // esp_ota_* icin (varsayilan 4096)
   cfg.max_open_sockets = 4;
   cfg.lru_purge_enable = true;
   cfg.close_fn = onClose;
@@ -260,6 +329,18 @@ bool startServer() {
   ws.handler = wsHandler;
   ws.is_websocket = true;
   httpd_register_uri_handler(s_server, &ws);
+
+  httpd_uri_t ver = {};
+  ver.uri = "/surum";
+  ver.method = HTTP_GET;
+  ver.handler = versionHandler;
+  httpd_register_uri_handler(s_server, &ver);
+
+  httpd_uri_t upd = {};
+  upd.uri = "/guncelle";
+  upd.method = HTTP_POST;
+  upd.handler = updateHandler;
+  httpd_register_uri_handler(s_server, &upd);
   return true;
 }
 
@@ -281,7 +362,16 @@ void onApEvent(void*, esp_event_base_t base, int32_t id, void* data) {
   }
 }
 
+// Kablosuz yuklemeden sonraki ilk acilis: motorlar onaya kadar (OTA_CONFIRM_MS) kapali, cunku onay flash'a yazar
+// ve kontrol dongusunu duraklatir (25.12: watchdog kesti). USB ile yuklenende onay yok, bekleme de yok.
+bool updatePending() {
+  esp_ota_img_states_t st;
+  return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
 void commTask(void*) {
+  bool pending = updatePending();
+  if (pending) commUpdateBegin();
   WiFi.persistent(false);
   WiFi.mode(WIFI_AP_STA);                    // AP: telefon; STA: yalniz eldivenin gonderdigi sabit adres (hicbir aga baglanmaz)
   bool macOk = esp_wifi_set_mac(WIFI_IF_STA, GLOVE_RX_MAC) == ESP_OK;
@@ -306,8 +396,20 @@ void commTask(void*) {
   if (!nowOk) note("ESP-NOW baslatilamadi");
   if (!srvOk) note("HTTP/WebSocket sunucusu baslatilamadi");
 
+  char ver[48];
+  versionText(ver, sizeof(ver));
+  note("Yazilim %s", ver);
+
   bool linked = false;
   for (;;) {
+    if (pending && millis() > OTA_CONFIRM_MS) {
+      pending = false;
+      if (!apOk || !srvOk) esp_ota_mark_app_invalid_rollback_and_reboot();   // Wi-Fi acilmadi: eski yazilima don
+      esp_ota_mark_app_valid_cancel_rollback();
+      commUpdateEnd();
+      versionText(ver, sizeof(ver));
+      note("Yazilim %s", ver);
+    }
     bool now = commGloveLinked();
     if (now != linked) {
       linked = now;

@@ -43,6 +43,8 @@ struct CommCmd { CommCmdType type; uint8_t a; int16_t v = 0; };
 
 // ---- ana programin saglayacaklari (cekirdek 0'dan cagrilir) ----
 void commFillTelemetry(TelemFrame& f);   // telemetryTask, TELEM_HZ
+bool commUpdateBegin();                  // flash yazilacak: motorlar calisiyorsa false; true ise commUpdateEnd'e (ya da yeniden baslamaya) kadar kapali tutulur
+void commUpdateEnd();
 void commOnCommand(const CommCmd& c);    // httpd / Wi-Fi gorevi: KISA tut (kuyruga koy)
 
 // ---- modulun verdikleri ----

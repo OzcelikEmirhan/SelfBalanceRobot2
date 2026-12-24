@@ -75,4 +75,4 @@ Kullanıcının kartında "ESP32D" yazıyor. Bu, ESP32-WROOM-32D modüllü bir D
 - **Motoru ilk kez döndüren ya da dengeyi açan kodu yüklemeden önce uyar:** tekerler havada ya da robot elde tutuluyor, acil stop elin altında olmalı.
 - Ölçülen değerler gelince `config.h`'yi ve ilgili `docs/` dosyasını güncelle, `docs/06_karar_kaydi.md`'ye bir satır ekle.
 - Kütle 1057 g (21.12 tartıldı). Denge kazançları (`K_*`, `FL_*`) 24.12'de Ø65 teker ve 1,0 kg gövde ile yeniden hesaplandı (`docs/06`). Gerçek robotta sorun çıkarsa `reference/sim_python` ile yeniden hesapla.
-- Derleme: `pio run`. Yükleme: `pio run -t upload`. Seri: `pio device monitor -b 115200`. Yüklerken pil kapalı ya da acil stop basılı olsun.
+- Derleme: `pio run`. Yükleme: `pio run -t upload`. Robottaki yazılım `adim7`: `pio run -e adim7 -t upload` ya da kablosuz `python3 tools/wifi_yukle.py` (bilgisayar robotun Wi-Fi'ında). `adim1`–`adim6` kablosuz yüklemeyi içermez; yüklenirse yeniden USB gerekir. Seri: `pio device monitor -b 115200`. Yüklerken pil kapalı ya da acil stop basılı olsun.
