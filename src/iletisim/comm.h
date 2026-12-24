@@ -49,3 +49,4 @@ void commStart();                        // commTask + telemetryTask (cekirdek 0
 bool commGloveLinked();                  // son GLOVE_LINK_TIMEOUT_MS icinde eldiven paketi geldi mi
 uint32_t commClientCount();              // bagli WebSocket istemcisi
 bool commNoteRead(uint32_t& seq, char* out, size_t n);   // olay notlari (seri porta basmak icin)
+void commLogWrite(const uint8_t* d, size_t n);           // seri cikti kopyasi -> WebSocket metin (satir satir)

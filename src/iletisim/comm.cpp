@@ -31,6 +31,14 @@ void note(const char* fmt, ...) {
   portEXIT_CRITICAL(&s_noteMux);
 }
 
+// ---------------- seri cikti kopyasi (WebSocket metin) ----------------
+constexpr int LOGL_N = 32, LOGL_LEN = 160;
+char s_logLines[LOGL_N][LOGL_LEN];
+uint32_t s_logHead = 0, s_logTail = 0, s_logDrop = 0;
+char s_logPart[LOGL_LEN];
+size_t s_logPartLen = 0;
+portMUX_TYPE s_logMux = portMUX_INITIALIZER_UNLOCKED;
+
 // ---------------- Mesaj bicimi (docs/04) ----------------
 #pragma pack(push, 1)
 struct MsgHeader {
@@ -113,6 +121,15 @@ bool addClient(int fd) {
   return ok;
 }
 
+// Listede yoksa ekler; yeni eklendiyse true.
+bool addClientNew(int fd) {
+  bool had = false;
+  portENTER_CRITICAL(&s_cliMux);
+  for (int i = 0; i < WS_MAX_CLIENTS; i++) if (s_clients[i] == fd) had = true;
+  portEXIT_CRITICAL(&s_cliMux);
+  return !had && addClient(fd);
+}
+
 void removeClient(int fd) {
   portENTER_CRITICAL(&s_cliMux);
   for (int i = 0; i < WS_MAX_CLIENTS; i++) if (s_clients[i] == fd) s_clients[i] = -1;
@@ -158,6 +175,8 @@ esp_err_t wsHandler(httpd_req_t* req) {
   if (httpd_ws_recv_frame(req, &f, f.len) != ESP_OK) return ESP_FAIL;
   if (f.type == HTTPD_WS_TYPE_TEXT) {
     buf[f.len] = 0;
+    int fd = httpd_req_to_sockfd(req);
+    if (addClientNew(fd)) note("WebSocket istemcisi mesajla tanindi (fd %d)", fd);
     handleText((char*)buf);
   }
   return ESP_OK;
@@ -169,16 +188,20 @@ const char INDEX_HTML[] = R"HTML(<!doctype html><html><head><meta charset=utf-8>
 button{font-size:17px;margin:4px;padding:8px 14px}canvas{width:100%;height:160px;background:#222}</style>
 </head><body><h3>Denge Robotu</h3><div id=c>baglaniyor...</div><table id=t></table>
 <canvas id=g width=600 height=160></canvas>
+<p><label><input type=checkbox id=lk checked> seri cikti</label></p>
+<pre id=l style="font-size:11px;height:260px;overflow:auto;background:#000;padding:6px;margin:0"></pre>
 <p><button onclick="s('acil')" style="background:#c33;color:#fff">ACIL STOP</button>
 <button onclick="s('birak')">Birak</button></p>
 <script>
 const D=['KALIBRASYON','BEKLEME','DENGE_TUT','HAREKET','DONUS','YANASMA','SARJ','DUSTU','ACIL_STOP','TEST'],
 H=['yok','statik denge','hareket','donus','toparlanma'],Y=['yok','ileri','geri','sol','sag'];
-let w,th=[],last=0;
+let w,th=[],last=0,L=[];
 function s(m){if(w&&w.readyState==1)w.send(m)}
 function con(){w=new WebSocket('ws://'+location.host+'/ws');w.binaryType='arraybuffer';
-w.onopen=()=>c.textContent='bagli';w.onclose=()=>{c.textContent='koptu, yeniden baglaniyor';setTimeout(con,1000)};
-w.onmessage=e=>{const d=new DataView(e.data);last=Date.now();if(d.getUint8(0)!=1)return;
+w.onopen=()=>{c.textContent='bagli';s('p')};w.onclose=()=>{c.textContent='koptu, yeniden baglaniyor';setTimeout(con,1000)};
+w.onmessage=e=>{if(typeof e.data==='string'){last=Date.now();if(lk.checked){L.push(...e.data.trimEnd().split('\n'));
+if(L.length>60)L.splice(0,L.length-60);l.textContent=L.join('\n');l.scrollTop=l.scrollHeight}return}
+const d=new DataView(e.data);last=Date.now();if(d.getUint8(0)!=1)return;
 const r={'egim':(d.getInt16(8,true)/100).toFixed(2)+' deg','egim hizi':(d.getInt16(10,true)/10).toFixed(1)+' deg/s',
 'ivme ileri':d.getInt16(12,true)+' mg','ivme yukari':d.getInt16(14,true)+' mg','hiz':d.getInt16(16,true)+' mm/s',
 'sapma':(d.getInt16(18,true)/10).toFixed(1)+' deg','durum':D[d.getUint8(20)],'hareket':H[d.getUint8(21)],
@@ -189,7 +212,7 @@ th.push(d.getInt16(8,true)/100);if(th.length>200)th.shift();draw()}}
 function draw(){const x=g.getContext('2d');x.clearRect(0,0,600,160);x.strokeStyle='#555';x.beginPath();
 x.moveTo(0,80);x.lineTo(600,80);x.stroke();x.strokeStyle='#4af';x.beginPath();
 th.forEach((v,i)=>{const y=80-v*4;i?x.lineTo(i*3,y):x.moveTo(0,y)});x.stroke()}
-setInterval(()=>{if(w&&w.readyState==1&&Date.now()-last>2000)c.textContent='2 s veri yok'},500);
+setInterval(()=>{if(w&&w.readyState==1){s('p');c.textContent=Date.now()-last>2000?'2 s veri yok':'bagli'}},1000);
 con();
 </script></body></html>)HTML";
 
@@ -226,13 +249,17 @@ bool startServer() {
 
 void commTask(void*) {
   WiFi.mode(WIFI_AP);
-  bool apOk = WiFi.softAP(WIFI_SSID, WIFI_PASS, WIFI_CHANNEL, 0, 4);
+  const bool openAp = WIFI_PASS[0] == '\0';
+  bool apOk = WiFi.softAP(WIFI_SSID, openAp ? nullptr : WIFI_PASS, WIFI_CHANNEL, 0, 4);
+  esp_wifi_set_max_tx_power(WIFI_TX_QDBM);   // tepe akimi dusur (brownout)
   WiFi.setSleep(false);
   esp_wifi_set_ps(WIFI_PS_NONE);
   bool nowOk = esp_now_init() == ESP_OK && esp_now_register_recv_cb(onEspNowRecv) == ESP_OK;
   bool srvOk = startServer();
-  note("Wi-Fi %s: '%s' kanal %d, http://%s", apOk ? "acik" : "HATA", WIFI_SSID, WIFI_CHANNEL,
-       WiFi.softAPIP().toString().c_str());
+  note("Wi-Fi %s: '%s' kanal %d, %s, http://%s", apOk ? "acik" : "HATA", WIFI_SSID, WIFI_CHANNEL,
+       openAp ? "sifresiz" : "WPA2 sifreli", WiFi.softAPIP().toString().c_str());
+  int8_t txq = 0; esp_wifi_get_max_tx_power(&txq);
+  note("Verici gucu %.1f dBm", txq * 0.25f);
   note("Robot AP MAC (eldiven buraya gondermeli): %s", WiFi.softAPmacAddress().c_str());
   if (!nowOk) note("ESP-NOW baslatilamadi");
   if (!srvOk) note("HTTP/WebSocket sunucusu baslatilamadi");
@@ -254,19 +281,46 @@ inline int16_t sat16(float x) {
   return (int16_t)lroundf(x);
 }
 
-bool sendBin(int fd, const void* data, size_t len) {
-  if (httpd_ws_get_fd_info(s_server, fd) != HTTPD_WS_CLIENT_WEBSOCKET) { removeClient(fd); return false; }
-  httpd_ws_frame_t f = {};
-  f.type = HTTPD_WS_TYPE_BINARY;
-  f.payload = (uint8_t*)data;
-  f.len = len;
-  f.final = true;
-  if (httpd_ws_send_data(s_server, fd, &f) != ESP_OK) {
-    removeClient(fd);
-    httpd_sess_trigger_close(s_server, fd);
-    return false;
+// Gonderim httpd gorevinde yapilir (httpd_queue_work): soket islemleri tek gorevden.
+uint8_t s_txBuf[sizeof(MsgStatus)];
+char s_txText[1500];
+size_t s_txTextLen = 0;
+volatile bool s_txBusy = false;
+uint32_t s_txFail = 0, s_txSkip = 0;
+
+void sendWork(void*) {
+  int fds[WS_MAX_CLIENTS];
+  int nc = copyClients(fds);
+  for (int i = 0; i < nc; i++) {
+    int fd = fds[i];
+    httpd_ws_client_info_t ci = httpd_ws_get_fd_info(s_server, fd);
+    if (ci != HTTPD_WS_CLIENT_WEBSOCKET) {
+      removeClient(fd);
+      note("WebSocket fd %d listeden cikti (durum %d)", fd, (int)ci);
+      continue;
+    }
+    httpd_ws_frame_t f = {};
+    f.type = HTTPD_WS_TYPE_BINARY;
+    f.payload = s_txBuf;
+    f.len = sizeof(s_txBuf);
+    f.final = true;
+    esp_err_t e = httpd_ws_send_frame_async(s_server, fd, &f);
+    if (e == ESP_OK && s_txTextLen) {
+      httpd_ws_frame_t t = {};
+      t.type = HTTPD_WS_TYPE_TEXT;
+      t.payload = (uint8_t*)s_txText;
+      t.len = s_txTextLen;
+      t.final = true;
+      e = httpd_ws_send_frame_async(s_server, fd, &t);
+    }
+    if (e != ESP_OK) {
+      s_txFail++;
+      removeClient(fd);
+      note("WebSocket fd %d gonderim hatasi %d, kapatiliyor", fd, (int)e);
+      httpd_sess_trigger_close(s_server, fd);
+    }
   }
-  return true;
+  s_txBusy = false;
 }
 
 void telemetryTask(void*) {
@@ -303,7 +357,23 @@ void telemetryTask(void*) {
     if (commGloveLinked()) fl |= F_ELDIVEN;
     if (f.watchdog) fl |= F_WATCHDOG;
     m.flags = fl;
-    for (int i = 0; i < nc; i++) sendBin(fds[i], &m, sizeof(m));
+    if (s_txBusy) { s_txSkip++; continue; }   // onceki gonderim bitmedi, bu kare atlanir
+    memcpy(s_txBuf, &m, sizeof(m));
+    size_t tl = 0;                             // bekleyen seri satirlarini tek metin karesinde topla
+    portENTER_CRITICAL(&s_logMux);
+    while (s_logTail != s_logHead) {
+      const char* ln = s_logLines[s_logTail % LOGL_N];
+      size_t k = strlen(ln);
+      if (tl + k + 1 > sizeof(s_txText)) break;
+      memcpy(s_txText + tl, ln, k);
+      tl += k;
+      s_txText[tl++] = '\n';
+      s_logTail++;
+    }
+    portEXIT_CRITICAL(&s_logMux);
+    s_txTextLen = tl;
+    s_txBusy = true;
+    if (httpd_queue_work(s_server, sendWork, nullptr) != ESP_OK) s_txBusy = false;
   }
 }
 
@@ -332,6 +402,24 @@ bool commNoteRead(uint32_t& readerSeq, char* out, size_t n) {
   }
   portEXIT_CRITICAL(&s_noteMux);
   return got;
+}
+
+// serialTask (cekirdek 0) cagirir. Istemci yokken hicbir sey biriktirmez.
+void commLogWrite(const uint8_t* d, size_t n) {
+  if (commClientCount() == 0) { s_logPartLen = 0; return; }
+  for (size_t i = 0; i < n; i++) {
+    char c = (char)d[i];
+    if (c == '\r') continue;
+    if (c != '\n' && s_logPartLen < LOGL_LEN - 1) { s_logPart[s_logPartLen++] = c; continue; }
+    if (c != '\n') continue;                   // satir cok uzun: fazlasi atilir
+    s_logPart[s_logPartLen] = 0;
+    portENTER_CRITICAL(&s_logMux);
+    if (s_logHead - s_logTail >= (uint32_t)LOGL_N) { s_logTail++; s_logDrop++; }   // en eskisi atilir
+    memcpy(s_logLines[s_logHead % LOGL_N], s_logPart, s_logPartLen + 1);
+    s_logHead++;
+    portEXIT_CRITICAL(&s_logMux);
+    s_logPartLen = 0;
+  }
 }
 
 void commStart() {

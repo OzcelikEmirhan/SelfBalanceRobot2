@@ -140,8 +140,9 @@ constexpr float TRK_KX = 1.5f, TRK_KY = 10.0f, TRK_KPSI = 3.0f;
 // 24.12: SelfBalanceRobot (ilk depo) comm_wifi / comm_espnow kodundan tasindi. Karar: docs/06 (30.11, BLE yerine Wi-Fi).
 // ESP-NOW ayni kanali kullanir; eldiven bu kanala sabitlenmeli. Wi-Fi ve lwIP gorevleri cekirdek 0'da (sdkconfig).
 constexpr const char* WIFI_SSID      = "DengeRobotu";
-constexpr const char* WIFI_PASS      = "denge2026";  // DEGISTIR: en az 8 karakter
+constexpr const char* WIFI_PASS      = "";  // bos = sifresiz ag (24.12 deneme: telefon "denge2026"yi kabul etmedi); doluysa en az 8 karakter
 constexpr int         WIFI_CHANNEL   = 6;            // 1, 6 veya 11
+constexpr int8_t    WIFI_TX_QDBM   = 34;  // verici gucu, 0,25 dBm birimi (34 = 8,5 dBm). 24.12: 20 dBm'de USB beslemede brownout reset
 constexpr int         WS_PORT        = 80;           // http://192.168.4.1 , ws://192.168.4.1/ws
 constexpr int         WS_MAX_CLIENTS = 2;
 constexpr uint8_t  GLOVE_MAGIC = 0xA5;

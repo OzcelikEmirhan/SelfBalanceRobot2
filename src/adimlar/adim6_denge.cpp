@@ -393,7 +393,10 @@ static void controlTask(void*) {
 static void supervisorTask(void*) {
   while (!ctrlStarted) vTaskDelay(1);
   for (;;) {
-    uint32_t gap = (uint32_t)esp_timer_get_time() - ctrlBeatUs;
+    // Once damga, sonra saat: arada kesme gelip controlTask damgayi yenilerse fark eksiye dusmesin
+    // (24.12: Wi-Fi acikken uint32 farki tasip yanlis WATCHDOG verdi).
+    uint32_t beat = ctrlBeatUs;
+    int32_t gap = (int32_t)((uint32_t)esp_timer_get_time() - beat);
     if (gap > WDT_MS * 1000 && !wdtTripped) { enOff(); wdtTripped = true; }
     vTaskDelay(1);
   }
@@ -405,6 +408,19 @@ static void sendMode(uint8_t m) {
   portENTER_CRITICAL(&spMux); sp.modeReq = m; sp.modeSeq++; portEXIT_CRITICAL(&spMux);
 }
 static Snapshot getSnap() { Snapshot s; portENTER_CRITICAL(&snapMux); s = snap; portEXIT_CRITICAL(&snapMux); return s; }
+
+// Seri cikti: Serial'e yazar; Wi-Fi surumunde ayni satirlar WebSocket'ten metin olarak da gider (cekirdek 0).
+class TeeOut : public Print {
+ public:
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* d, size_t n) override {
+#ifdef WITH_COMM
+    commLogWrite(d, n);
+#endif
+    return Serial.write(d, n);
+  }
+};
+static TeeOut Out;
 
 #ifdef WITH_COMM
 // ---------- iletisim baglantisi (hepsi cekirdek 0) ----------
@@ -444,33 +460,33 @@ static const char* gloveName(uint8_t c) {
 static void commPoll() {                       // serialTask dongusunden
   CommCmd c;
   while (commQ && xQueueReceive(commQ, &c, 0) == pdTRUE) {
-    if (c.type == CC_ESTOP) { phoneEstop = true; sendMode(M_IDLE); Serial.println(">> TELEFON: ACIL STOP (motorlar kapali, 'birak' ile coz)"); }
-    else if (c.type == CC_RELEASE) { phoneEstop = false; Serial.println(">> TELEFON: acil stop birakildi"); }
-    else if (c.type == CC_GLOVE) Serial.printf(">> ELDIVEN: %s (hareket henuz yok, yalniz kayit)\n", gloveName(c.a));
+    if (c.type == CC_ESTOP) { phoneEstop = true; sendMode(M_IDLE); Out.println(">> TELEFON: ACIL STOP (motorlar kapali, 'birak' ile coz)"); }
+    else if (c.type == CC_RELEASE) { phoneEstop = false; Out.println(">> TELEFON: acil stop birakildi"); }
+    else if (c.type == CC_GLOVE) Out.printf(">> ELDIVEN: %s (hareket henuz yok, yalniz kayit)\n", gloveName(c.a));
   }
   static uint32_t noteSeq = 0;
   char buf[96];
-  while (commNoteRead(noteSeq, buf, sizeof(buf))) Serial.printf(">> %s\n", buf);
+  while (commNoteRead(noteSeq, buf, sizeof(buf))) Out.printf(">> %s\n", buf);
 }
 #endif
 
 static void serialTask(void*) {
   while (initErr < 0) vTaskDelay(pdMS_TO_TICKS(10));
-  Serial.println();
+  Out.println();
 #ifdef WITH_COMM
-  Serial.println("=== ADIM 7: denge + Wi-Fi/WebSocket telemetri + ESP-NOW ===");
+  Out.println("=== ADIM 7: denge + Wi-Fi/WebSocket telemetri + ESP-NOW ===");
 #else
-  Serial.println("=== ADIM 6: denge ===");
+  Out.println("=== ADIM 6: denge ===");
 #endif
-  if (initErr) { Serial.println("HATA: MPU6050 acilmadi."); vTaskDelete(nullptr); return; }
-  if (initTries) Serial.printf("UYARI: MPU %d kez acilamadi, I2C kurtarmayla acildi\n", initTries);
+  if (initErr) { Out.println("HATA: MPU6050 acilmadi."); vTaskDelete(nullptr); return; }
+  if (initTries) Out.printf("UYARI: MPU %d kez acilamadi, I2C kurtarmayla acildi\n", initTries);
   float th0, gs; bool yawOn;
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
-  Serial.printf("K = [%.2f %.2f %.2f %.3f] x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
+  Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
                 K_X, K_V, K_TH, K_THD, gs, th0, yawOn ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
-  Serial.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge");
-  Serial.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
-  Serial.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
+  Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge");
+  Out.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
+  Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
   char line[24]; int n = 0;
   bool readyRep = false, wdtRep = false;
@@ -485,7 +501,7 @@ static void serialTask(void*) {
       char k = toupper(line[0]);
       Snapshot s = getSnap();
 #ifdef WITH_COMM
-      if ((k == 'T' || k == 'B') && phoneEstop) { Serial.println("?? telefon acil stopu acik ('birak')"); continue; }
+      if ((k == 'T' || k == 'B') && phoneEstop) { Out.println("?? telefon acil stopu acik ('birak')"); continue; }
 #endif
       if (k == 'T') sendMode(M_SIGN);
       else if (k == 'B') sendMode(M_ARMED);
@@ -500,73 +516,73 @@ static void serialTask(void*) {
         }
         float v = sum / cnt;
         portENTER_CRITICAL(&spMux); sp.th0Deg = v; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> th0 = %.2f deg (%d ornek). Kaydetmek icin W\n", v, cnt);
+        Out.printf(">> th0 = %.2f deg (%d ornek). Kaydetmek icin W\n", v, cnt);
       }
       else if (k == '+' || k == '-') {
         float d = (k == '+') ? 0.2f : -0.2f;
         portENTER_CRITICAL(&spMux); sp.th0Deg += d; th0 = sp.th0Deg; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> th0 = %.2f deg\n", th0);
+        Out.printf(">> th0 = %.2f deg\n", th0);
       }
       else if (k == 'W') {
-        if (s.mode == M_BAL || s.mode == M_SIGN) { Serial.println("?? once S (flash yazimi kontrolu durdurur)"); continue; }
+        if (s.mode == M_BAL || s.mode == M_SIGN) { Out.println("?? once S (flash yazimi kontrolu durdurur)"); continue; }
         portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; portEXIT_CRITICAL(&spMux);
         prefs.putFloat("th0", th0);
-        Serial.printf(">> NVS: th0 = %.2f deg\n", th0);
+        Out.printf(">> NVS: th0 = %.2f deg\n", th0);
       }
       else if (k == 'G') {
         float g = atof(line + 1);
-        if (g < 0.5f || g > 1.5f) { Serial.println("?? G 0.5..1.5"); continue; }
+        if (g < 0.5f || g > 1.5f) { Out.println("?? G 0.5..1.5"); continue; }
         portENTER_CRITICAL(&spMux); sp.gainScale = g; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> kazanc carpani %.2f\n", g);
+        Out.printf(">> kazanc carpani %.2f\n", g);
       }
       else if (k == 'O') {
         float d = atof(line + 1);
-        if (d < -40 || d > 0) { Serial.println("?? O -40..0"); continue; }
+        if (d < -40 || d > 0) { Out.println("?? O -40..0"); continue; }
         portENTER_CRITICAL(&spMux); sp.th0Deg = d; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> th0 = %.2f deg\n", d);
+        Out.printf(">> th0 = %.2f deg\n", d);
       }
       else if (k == 'P') {
         float g = atof(line + 1);
-        if (g < 0.2f || g > 1.5f) { Serial.println("?? P 0.2..1.5"); continue; }
+        if (g < 0.2f || g > 1.5f) { Out.println("?? P 0.2..1.5"); continue; }
         portENTER_CRITICAL(&spMux); sp.thdScale = g; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> K_THD carpani %.2f\n", g);
+        Out.printf(">> K_THD carpani %.2f\n", g);
       }
       else if (k == 'F') {
         float f = atof(line + 1);
-        if (f != 0.0f && (f < 3.0f || f > 50.0f)) { Serial.println("?? F 0 (kapali) ya da 3..50 Hz"); continue; }
+        if (f != 0.0f && (f < 3.0f || f > 50.0f)) { Out.println("?? F 0 (kapali) ya da 3..50 Hz"); continue; }
         portENTER_CRITICAL(&spMux); sp.uLpfHz = f; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> u suzgeci %s %.1f Hz\n", f > 0 ? "acik" : "kapali", f);
+        Out.printf(">> u suzgeci %s %.1f Hz\n", f > 0 ? "acik" : "kapali", f);
       }
       else if (k == 'D') {
         bool on;
         portENTER_CRITICAL(&spMux); sp.dbOn = !sp.dbOn; on = sp.dbOn; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> olu bolge telafisi %s\n", on ? "acik" : "kapali");
+        Out.printf(">> olu bolge telafisi %s\n", on ? "acik" : "kapali");
       }
       else if (k == 'Y') {
         portENTER_CRITICAL(&spMux); sp.yawOn = !sp.yawOn; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
-        Serial.printf(">> sapma kontrolu %s\n", yawOn ? "acik" : "kapali");
+        Out.printf(">> sapma kontrolu %s\n", yawOn ? "acik" : "kapali");
       }
-      else if (line[0]) Serial.println("?? komut: T B S Z + - O W G P F Y D");
+      else if (line[0]) Out.println("?? komut: T B S Z + - O W G P F Y D");
     }
 
 #ifdef WITH_COMM
     commPoll();
 #endif
     Snapshot s = getSnap();
-    if (s.ready && !readyRep) { Serial.println(">> hazir"); readyRep = true; }
-    if (wdtTripped && !wdtRep) { Serial.println(">> WATCHDOG kesti"); wdtRep = true; }
+    if (s.ready && !readyRep) { Out.println(">> hazir"); readyRep = true; }
+    if (wdtTripped && !wdtRep) { Out.println(">> WATCHDOG kesti"); wdtRep = true; }
     if (s.mode != lastMode) {
-      Serial.printf(">> mod: %s", modeName(s.mode));
-      if (s.mode == M_FALLEN) Serial.printf(" (%s)", cutName(s.cutReason));
-      if (s.mode == M_ARMED) Serial.printf(" (robotu dik tut: |th| < %.0f deg, %.1f s)", TILT_START_DEG, START_HOLD_S);
-      Serial.println();
+      Out.printf(">> mod: %s", modeName(s.mode));
+      if (s.mode == M_FALLEN) Out.printf(" (%s)", cutName(s.cutReason));
+      if (s.mode == M_ARMED) Out.printf(" (robotu dik tut: |th| < %.0f deg, %.1f s)", TILT_START_DEG, START_HOLD_S);
+      Out.println();
       lastMode = s.mode;
     }
     uint32_t now = millis();
     bool active = (s.mode == M_BAL || s.mode == M_SIGN || s.mode == M_ARMED);
     if (now - lastLog >= (active ? 1000 / LOG_HZ : 500)) {
       lastLog = now;
-      Serial.printf("%lu %c %+6.2f %+7.1f %+6.0f %+6.0f %+6.1f %+6.1f %+5.2f %+5.2f %+5.2f\n",
+      Out.printf("%lu %c %+6.2f %+7.1f %+6.0f %+6.0f %+6.1f %+6.1f %+5.2f %+5.2f %+5.2f\n",
                     (unsigned long)now, modeName(s.mode)[0], s.th, s.thd, s.x * 1000, s.v * 1000,
                     s.psi, s.yawRate, s.u0, s.uL, s.uR);
     }
@@ -575,17 +591,17 @@ static void serialTask(void*) {
       uint32_t dc = s.thdCross - lastCross, db = s.balSteps - lastBal;
       lastCross = s.thdCross; lastBal = s.balSteps;
       float fOsc = db ? 0.5f * dc / (db * TS) : 0.0f;   // DENGE'deki thd isaret degisimi -> Hz
-      Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz\n",
+      Out.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz\n",
                     (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
                     (unsigned long)s.staleReads, (unsigned long)s.steps, fOsc);
       if (s.imuTimeouts != lastTo || s.imuReinit || s.busResets || s.i2cErrors != lastI2c) {
-        Serial.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu | hat kurtarma %lu\n",
+        Out.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu | hat kurtarma %lu\n",
                       s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit,
                       (unsigned long)s.busResets);
       }
       lastTo = s.imuTimeouts; lastI2c = s.i2cErrors;
 #ifdef WITH_COMM
-      Serial.printf("# iletisim: WebSocket istemci %lu | eldiven %s | bos yigin %lu B\n", (unsigned long)commClientCount(),
+      Out.printf("# iletisim: WebSocket istemci %lu | eldiven %s | bos yigin %lu B\n", (unsigned long)commClientCount(),
                     commGloveLinked() ? "bagli" : "yok", (unsigned long)ESP.getFreeHeap());
 #endif
     }
