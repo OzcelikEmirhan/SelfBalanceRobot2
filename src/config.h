@@ -136,6 +136,18 @@ constexpr float YAW_E_LIM = 0.5f;      // rad
 // ---------- Rota takibi (Kanayama) ----------
 constexpr float TRK_KX = 1.5f, TRK_KY = 10.0f, TRK_KPSI = 3.0f;
 
+// ---------- Wi-Fi SoftAP + WebSocket (telefon), ESP-NOW (eldiven) ----------
+// 24.12: SelfBalanceRobot (ilk depo) comm_wifi / comm_espnow kodundan tasindi. Karar: docs/06 (30.11, BLE yerine Wi-Fi).
+// ESP-NOW ayni kanali kullanir; eldiven bu kanala sabitlenmeli. Wi-Fi ve lwIP gorevleri cekirdek 0'da (sdkconfig).
+constexpr const char* WIFI_SSID      = "DengeRobotu";
+constexpr const char* WIFI_PASS      = "denge2026";  // DEGISTIR: en az 8 karakter
+constexpr int         WIFI_CHANNEL   = 6;            // 1, 6 veya 11
+constexpr int         WS_PORT        = 80;           // http://192.168.4.1 , ws://192.168.4.1/ws
+constexpr int         WS_MAX_CLIENTS = 2;
+constexpr uint8_t  GLOVE_MAGIC = 0xA5;
+constexpr uint8_t  GLOVE_MAC[6] = {0, 0, 0, 0, 0, 0};  // hepsi 0: her gondericiden kabul (gelistirme)
+constexpr uint32_t GLOVE_LINK_TIMEOUT_MS = 2000;
+
 // ---------- Guvenlik ----------
 constexpr float TILT_CUTOFF_DEG = 25.0f;   // v5: one ~21 derecede tampon yere deger (burun tamponu v3.1 ile ayni profil)
 constexpr float ROLL_CUTOFF_DEG = 15.0f;   // 24.12 yana yatma kesmesi (ivmeolcer, ~50 ms suzgec). 175 mm izde bir teker ~1 cm kalkinca ~3 derece

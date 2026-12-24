@@ -41,10 +41,11 @@
 | 24.12.2026 | I2C 400 → 200 kHz (I2C_HZ), açılışta ve çalışırken I2C hat kurtarma (9 SCL), MPU açma 3 deneme | Motor çalışınca 1844 I2C hatası, bir açılışta MPU açılmadı. 200 kHz'te adım 1,43 ms (< 2 ms) | Yalnız yazılım (MPU sıfırlanması sürdü) |
 | 24.12.2026 | MPU (GY-521) VCC: ESP32 3V3 → 5 V (VIN) | 3,3 V beslemede motor akımıyla MPU iki kez sıfırlandı (PWR_MGMT_1 = 0x40). 5 V'ta 20 s dengede IMU kaybı 0, I2C hatası 0, θ ±0,4–0,5°, konum ±2 cm. DOGRULA: SDA boşta ~3,3 V | Motorlara 100 nF, MPU'ya 10–100 µF (hâlâ önerilir) |
 | 24.12.2026 | Denge kazancı G 0,7 (geçici, komutla); P 1,3 belirgin fark yapmadı | G 1,0'da ±0,8°, G 0,7'de ±0,3–0,5° | — |
+| 24.12.2026 | Telefon: Wi-Fi SoftAP + WebSocket, eldiven: ESP-NOW; kod ilk depodan (SelfBalanceRobot `comm_wifi`, `comm_espnow`) `src/iletisim/comm.*`'ye taşındı, `adim7` ortamı | İlk deponun 30.11 kararı: BLE radyoyu ESP-NOW ile paylaştırır, RAM yükü; SoftAP'ta kanal robotta. Tüm iletişim görevleri çekirdek 0'da, controlTask'a dokunmuyor; veri Snapshot kopyasından. 200 Hz ayar kaydı taşınmadı (kural 3) | BLE (NimBLE) notify |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)
-- BLE servis/karakteristik biçimi (Bilgisayar)
+- WebSocket mesaj biçiminin telefon uygulamasıyla teyidi (Bilgisayar)
 - CHG/STAT sinyalinin ESP32'ye bağlanması, istasyon kontak yüksekliği, IR verici tipi/frekansı (Elektrik)
 - Manevra sırasında gelen yeni komut: kuyruk mu, red mi?
 - Robot istasyondan otomatik ayrılsın mı (şartnamede serbest)?

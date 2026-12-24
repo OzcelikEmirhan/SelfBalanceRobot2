@@ -1,0 +1,340 @@
+// comm.cpp - Wi-Fi SoftAP + WebSocket (ESP-IDF esp_http_server) + ESP-NOW eldiven alicisi.
+// SelfBalanceRobot (ilk depo) comm_wifi.cpp ve comm_espnow.cpp'den tasindi; mesaj bicimi ayni (MsgStatus 27 bayt).
+// Degisiklik: ana programa bagimlilik shared.h yerine comm.h arayuzu; 200 Hz ayar kaydi (tip 2) tasinmadi
+// (kural 3: cekirdekler arasi yalniz Setpoint/Snapshot).
+#include "comm.h"
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_now.h>
+#include <esp_http_server.h>
+#include <lwip/sockets.h>
+#include <stdarg.h>
+#include "../config.h"
+
+namespace {
+
+constexpr int TELEM_PERIOD_MS = 1000 / TELEM_HZ;
+
+// ---------------- olay notlari (8'lik halka) ----------------
+constexpr int NOTE_N = 8, NOTE_LEN = 80;
+char s_notes[NOTE_N][NOTE_LEN];
+uint32_t s_noteSeq = 0;
+portMUX_TYPE s_noteMux = portMUX_INITIALIZER_UNLOCKED;
+
+void note(const char* fmt, ...) {
+  char buf[NOTE_LEN];
+  va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+  portENTER_CRITICAL(&s_noteMux);
+  memcpy(s_notes[s_noteSeq % NOTE_N], buf, NOTE_LEN);
+  s_noteSeq++;
+  portEXIT_CRITICAL(&s_noteMux);
+}
+
+// ---------------- Mesaj bicimi (docs/04) ----------------
+#pragma pack(push, 1)
+struct MsgHeader {
+  uint8_t  type;      // 1 durum
+  uint8_t  ver;       // 1
+  uint16_t seq;
+  uint32_t tMs;
+};
+struct MsgStatus {
+  MsgHeader h;
+  int16_t  th;        // 0,01 derece
+  int16_t  thd;       // 0,1 derece/s
+  int16_t  accFwd;    // mg
+  int16_t  accUp;     // mg
+  int16_t  v;         // mm/s
+  int16_t  psi;       // 0,1 derece
+  uint8_t  state;
+  uint8_t  motion;
+  uint8_t  dir;
+  uint16_t vbatMv;
+  uint8_t  charging;
+  uint8_t  flags;
+};
+struct GloveMsg {
+  uint8_t magic;   // 0xA5
+  uint8_t seq;     // her yeni komutta +1
+  uint8_t cmd;     // 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG, 5 SARJA_GIT
+  uint8_t crc;     // magic ^ seq ^ cmd
+};
+#pragma pack(pop)
+static_assert(sizeof(MsgStatus) == 27, "MsgStatus 27 bayt olmali (dokumanla ayni)");
+
+enum : uint8_t {
+  F_DUSTU = 1 << 0, F_ACIL = 1 << 1, F_DUSUK_PIL = 1 << 2, F_IMU_HATA = 1 << 3,
+  F_PIL_YOK = 1 << 4, F_DENGE_ACIK = 1 << 5, F_ELDIVEN = 1 << 6, F_WATCHDOG = 1 << 7,
+};
+
+// ---------------- Eldiven (ESP-NOW) ----------------
+portMUX_TYPE s_gloveMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t s_gloveLastMs = 0, s_gloveCount = 0;
+int s_lastSeq = -1;
+
+bool macAllowed(const uint8_t* mac) {
+  bool any = true;
+  for (int i = 0; i < 6; i++) if (GLOVE_MAC[i] != 0) any = false;
+  return any || memcmp(mac, GLOVE_MAC, 6) == 0;
+}
+
+// Wi-Fi gorevinde (cekirdek 0) calisir: kisa tut, yalniz dogrula ve ana programa ver.
+void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  if (!info || len != (int)sizeof(GloveMsg)) return;
+  if (!macAllowed(info->src_addr)) return;
+  GloveMsg m;
+  memcpy(&m, data, sizeof(m));
+  if (m.magic != GLOVE_MAGIC) return;
+  if ((uint8_t)(m.magic ^ m.seq ^ m.cmd) != m.crc) return;
+  portENTER_CRITICAL(&s_gloveMux);
+  s_gloveLastMs = millis(); s_gloveCount++;          // baglanti canli (tekrar paketleri dahil)
+  portEXIT_CRITICAL(&s_gloveMux);
+  if (m.seq == s_lastSeq) return;                     // ayni komut ikinci kez islenmez
+  s_lastSeq = m.seq;
+  if (m.cmd > 5) return;
+  commOnCommand({CC_GLOVE, m.cmd});
+}
+
+// ---------------- WebSocket istemcileri ----------------
+httpd_handle_t s_server = nullptr;
+portMUX_TYPE s_cliMux = portMUX_INITIALIZER_UNLOCKED;
+int s_clients[WS_MAX_CLIENTS];
+
+void clientsInit() { for (int i = 0; i < WS_MAX_CLIENTS; i++) s_clients[i] = -1; }
+
+bool addClient(int fd) {
+  bool ok = false;
+  portENTER_CRITICAL(&s_cliMux);
+  for (int i = 0; i < WS_MAX_CLIENTS; i++) if (s_clients[i] == fd) ok = true;
+  for (int i = 0; i < WS_MAX_CLIENTS && !ok; i++)
+    if (s_clients[i] < 0) { s_clients[i] = fd; ok = true; }
+  portEXIT_CRITICAL(&s_cliMux);
+  return ok;
+}
+
+void removeClient(int fd) {
+  portENTER_CRITICAL(&s_cliMux);
+  for (int i = 0; i < WS_MAX_CLIENTS; i++) if (s_clients[i] == fd) s_clients[i] = -1;
+  portEXIT_CRITICAL(&s_cliMux);
+}
+
+int copyClients(int* out) {
+  int n = 0;
+  portENTER_CRITICAL(&s_cliMux);
+  for (int i = 0; i < WS_MAX_CLIENTS; i++) if (s_clients[i] >= 0) out[n++] = s_clients[i];
+  portEXIT_CRITICAL(&s_cliMux);
+  return n;
+}
+
+void onClose(httpd_handle_t, int fd) {
+  removeClient(fd);
+  close(fd);
+}
+
+// Telefon -> robot: yalniz acil stop / birak (hareket komutu yalniz eldivenden).
+void handleText(char* s) {
+  for (char* p = s; *p; p++) *p = tolower(*p);
+  if (!strcmp(s, "acil") || !strcmp(s, "estop")) commOnCommand({CC_ESTOP, 0});
+  else if (!strcmp(s, "birak")) commOnCommand({CC_RELEASE, 0});
+}
+
+esp_err_t wsHandler(httpd_req_t* req) {
+  if (req->method == HTTP_GET) {      // el sikisma
+    int fd = httpd_req_to_sockfd(req);
+    if (!addClient(fd)) {
+      note("WebSocket: en fazla %d istemci, yeni baglanti kapatildi", WS_MAX_CLIENTS);
+      httpd_sess_trigger_close(req->handle, fd);
+    } else {
+      note("WebSocket istemcisi baglandi (fd %d)", fd);
+    }
+    return ESP_OK;
+  }
+  httpd_ws_frame_t f = {};
+  if (httpd_ws_recv_frame(req, &f, 0) != ESP_OK) return ESP_FAIL;   // once uzunluk
+  if (f.len == 0 || f.len > 63) return ESP_OK;
+  uint8_t buf[64];
+  f.payload = buf;
+  if (httpd_ws_recv_frame(req, &f, f.len) != ESP_OK) return ESP_FAIL;
+  if (f.type == HTTPD_WS_TYPE_TEXT) {
+    buf[f.len] = 0;
+    handleText((char*)buf);
+  }
+  return ESP_OK;
+}
+
+const char INDEX_HTML[] = R"HTML(<!doctype html><html><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Denge Robotu</title>
+<style>body{font-family:sans-serif;margin:16px;background:#111;color:#eee}td{padding:2px 10px}
+button{font-size:17px;margin:4px;padding:8px 14px}canvas{width:100%;height:160px;background:#222}</style>
+</head><body><h3>Denge Robotu</h3><div id=c>baglaniyor...</div><table id=t></table>
+<canvas id=g width=600 height=160></canvas>
+<p><button onclick="s('acil')" style="background:#c33;color:#fff">ACIL STOP</button>
+<button onclick="s('birak')">Birak</button></p>
+<script>
+const D=['KALIBRASYON','BEKLEME','DENGE_TUT','HAREKET','DONUS','YANASMA','SARJ','DUSTU','ACIL_STOP','TEST'],
+H=['yok','statik denge','hareket','donus','toparlanma'],Y=['yok','ileri','geri','sol','sag'];
+let w,th=[],last=0;
+function s(m){if(w&&w.readyState==1)w.send(m)}
+function con(){w=new WebSocket('ws://'+location.host+'/ws');w.binaryType='arraybuffer';
+w.onopen=()=>c.textContent='bagli';w.onclose=()=>{c.textContent='koptu, yeniden baglaniyor';setTimeout(con,1000)};
+w.onmessage=e=>{const d=new DataView(e.data);last=Date.now();if(d.getUint8(0)!=1)return;
+const r={'egim':(d.getInt16(8,true)/100).toFixed(2)+' deg','egim hizi':(d.getInt16(10,true)/10).toFixed(1)+' deg/s',
+'ivme ileri':d.getInt16(12,true)+' mg','ivme yukari':d.getInt16(14,true)+' mg','hiz':d.getInt16(16,true)+' mm/s',
+'sapma':(d.getInt16(18,true)/10).toFixed(1)+' deg','durum':D[d.getUint8(20)],'hareket':H[d.getUint8(21)],
+'yon':Y[d.getUint8(22)],'pil':(d.getUint16(23,true)/1000).toFixed(2)+' V','sarj':d.getUint8(25)?'evet':'hayir',
+'bayraklar':'0x'+d.getUint8(26).toString(16)};
+t.innerHTML=Object.entries(r).map(([k,v])=>'<tr><td>'+k+'</td><td>'+v+'</td></tr>').join('');
+th.push(d.getInt16(8,true)/100);if(th.length>200)th.shift();draw()}}
+function draw(){const x=g.getContext('2d');x.clearRect(0,0,600,160);x.strokeStyle='#555';x.beginPath();
+x.moveTo(0,80);x.lineTo(600,80);x.stroke();x.strokeStyle='#4af';x.beginPath();
+th.forEach((v,i)=>{const y=80-v*4;i?x.lineTo(i*3,y):x.moveTo(0,y)});x.stroke()}
+setInterval(()=>{if(w&&w.readyState==1&&Date.now()-last>2000)c.textContent='2 s veri yok'},500);
+con();
+</script></body></html>)HTML";
+
+esp_err_t rootHandler(httpd_req_t* req) {
+  httpd_resp_set_type(req, "text/html");
+  return httpd_resp_send(req, INDEX_HTML, HTTPD_RESP_USE_STRLEN);
+}
+
+bool startServer() {
+  clientsInit();
+  httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+  cfg.server_port = WS_PORT;
+  cfg.core_id = 0;                  // cekirdek 1 yalniz controlTask'in
+  cfg.task_priority = 2;
+  cfg.max_open_sockets = 4;
+  cfg.lru_purge_enable = true;
+  cfg.close_fn = onClose;
+  if (httpd_start(&s_server, &cfg) != ESP_OK) { s_server = nullptr; return false; }
+
+  httpd_uri_t root = {};
+  root.uri = "/";
+  root.method = HTTP_GET;
+  root.handler = rootHandler;
+  httpd_register_uri_handler(s_server, &root);
+
+  httpd_uri_t ws = {};
+  ws.uri = "/ws";
+  ws.method = HTTP_GET;
+  ws.handler = wsHandler;
+  ws.is_websocket = true;
+  httpd_register_uri_handler(s_server, &ws);
+  return true;
+}
+
+void commTask(void*) {
+  WiFi.mode(WIFI_AP);
+  bool apOk = WiFi.softAP(WIFI_SSID, WIFI_PASS, WIFI_CHANNEL, 0, 4);
+  WiFi.setSleep(false);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  bool nowOk = esp_now_init() == ESP_OK && esp_now_register_recv_cb(onEspNowRecv) == ESP_OK;
+  bool srvOk = startServer();
+  note("Wi-Fi %s: '%s' kanal %d, http://%s", apOk ? "acik" : "HATA", WIFI_SSID, WIFI_CHANNEL,
+       WiFi.softAPIP().toString().c_str());
+  note("Robot AP MAC (eldiven buraya gondermeli): %s", WiFi.softAPmacAddress().c_str());
+  if (!nowOk) note("ESP-NOW baslatilamadi");
+  if (!srvOk) note("HTTP/WebSocket sunucusu baslatilamadi");
+
+  bool linked = false;
+  for (;;) {
+    bool now = commGloveLinked();
+    if (now != linked) {
+      linked = now;
+      note("Eldiven %s", linked ? "baglandi" : "sustu (robot dengede kalir)");
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+inline int16_t sat16(float x) {
+  if (x > 32767.0f) return 32767;
+  if (x < -32768.0f) return -32768;
+  return (int16_t)lroundf(x);
+}
+
+bool sendBin(int fd, const void* data, size_t len) {
+  if (httpd_ws_get_fd_info(s_server, fd) != HTTPD_WS_CLIENT_WEBSOCKET) { removeClient(fd); return false; }
+  httpd_ws_frame_t f = {};
+  f.type = HTTPD_WS_TYPE_BINARY;
+  f.payload = (uint8_t*)data;
+  f.len = len;
+  f.final = true;
+  if (httpd_ws_send_data(s_server, fd, &f) != ESP_OK) {
+    removeClient(fd);
+    httpd_sess_trigger_close(s_server, fd);
+    return false;
+  }
+  return true;
+}
+
+void telemetryTask(void*) {
+  uint16_t seq = 0;
+  TickType_t last = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&last, pdMS_TO_TICKS(TELEM_PERIOD_MS));
+    int fds[WS_MAX_CLIENTS];
+    int nc = s_server ? copyClients(fds) : 0;
+    if (nc == 0) continue;
+
+    TelemFrame f = {};
+    commFillTelemetry(f);
+    MsgStatus m = {};
+    m.h = {1, 1, seq++, f.tMs};
+    m.th = sat16(f.thDeg * 100);
+    m.thd = sat16(f.thdDps * 10);
+    m.accFwd = sat16(f.accFwdG * 1000);
+    m.accUp = sat16(f.accUpG * 1000);
+    m.v = sat16(f.vMps * 1000);
+    m.psi = sat16(f.psiDeg * 10);
+    m.state = f.state;
+    m.motion = f.motion;
+    m.dir = f.dir;
+    m.vbatMv = (uint16_t)constrain(f.vbat * 1000.0f, 0.0f, 65535.0f);
+    m.charging = f.charging;
+    uint8_t fl = 0;
+    if (f.fallen) fl |= F_DUSTU;
+    if (f.estop) fl |= F_ACIL;
+    if (f.lowBatt) fl |= F_DUSUK_PIL;
+    if (f.imuFault) fl |= F_IMU_HATA;
+    if (!f.vbatValid) fl |= F_PIL_YOK;
+    if (f.armed) fl |= F_DENGE_ACIK;
+    if (commGloveLinked()) fl |= F_ELDIVEN;
+    if (f.watchdog) fl |= F_WATCHDOG;
+    m.flags = fl;
+    for (int i = 0; i < nc; i++) sendBin(fds[i], &m, sizeof(m));
+  }
+}
+
+}  // namespace
+
+bool commGloveLinked() {
+  portENTER_CRITICAL(&s_gloveMux);
+  uint32_t lastMs = s_gloveLastMs, cnt = s_gloveCount;
+  portEXIT_CRITICAL(&s_gloveMux);
+  return cnt > 0 && (millis() - lastMs) < GLOVE_LINK_TIMEOUT_MS;
+}
+
+uint32_t commClientCount() {
+  int fds[WS_MAX_CLIENTS];
+  return s_server ? copyClients(fds) : 0;
+}
+
+bool commNoteRead(uint32_t& readerSeq, char* out, size_t n) {
+  bool got = false;
+  portENTER_CRITICAL(&s_noteMux);
+  if (s_noteSeq - readerSeq > (uint32_t)NOTE_N) readerSeq = s_noteSeq - NOTE_N;
+  if (readerSeq != s_noteSeq) {
+    strlcpy(out, s_notes[readerSeq % NOTE_N], n);
+    readerSeq++;
+    got = true;
+  }
+  portEXIT_CRITICAL(&s_noteMux);
+  return got;
+}
+
+void commStart() {
+  xTaskCreatePinnedToCore(commTask, "comm", 4096, nullptr, 2, nullptr, 0);
+  xTaskCreatePinnedToCore(telemetryTask, "telem", 4096, nullptr, 1, nullptr, 0);
+}

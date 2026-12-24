@@ -21,6 +21,9 @@
 #include <driver/pulse_cnt.h>
 #include <esp_timer.h>
 #include "../config.h"
+#ifdef WITH_COMM
+#include "../iletisim/comm.h"   // adim 7: Wi-Fi SoftAP + WebSocket telemetri, ESP-NOW eldiven (cekirdek 0)
+#endif
 
 // ---------- Test parametreleri ----------
 constexpr float SIGN_TEST_VMAX = 3.0f;   // V, isaret testinde
@@ -64,6 +67,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint8_t  mode, cutReason;
   float th, thd, thAccRaw;    // deg, deg/s, deg (th0 cikarilmamis)
   float x, v;                 // m, m/s (denge basindan)
+  float aFwd, aUp;            // ham ivme [g] (telemetri)
   float psi, yawRate;         // deg, deg/s
   float u0, uL, uR;           // V
   float wL, wR;               // teker bagil hizi rad/s
@@ -212,6 +216,7 @@ static void controlTask(void*) {
   float yawRate = 0, psi = 0, psiCmd = 0, yawI = 0;
   float x = 0, v = 0, x0 = 0;
   float roll = 0;                     // yana yatma [deg], yalniz ivmeolcer
+  float aFwd = 0, aUp = 0;            // ham ivme [g]
   float uF = 0;                       // suzulmus u0
   uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
   uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0, busResets = 0; int64_t lastDiagUs = 0;
@@ -250,6 +255,7 @@ static void controlTask(void*) {
       int16_t r[7];
       for (int i = 0; i < 7; i++) r[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
       float a[3] = {r[0] / ACC_LSB_PER_G, r[1] / ACC_LSB_PER_G, r[2] / ACC_LSB_PER_G};
+      aFwd = -IMU_FWD_SIGN * a[IMU_AX_FWD]; aUp = a[IMU_AX_UP];
       float g[3] = {r[4] / GYRO_LSB_PER_DPS, r[5] / GYRO_LSB_PER_DPS, r[6] / GYRO_LSB_PER_DPS};
       if (nb < BIAS_SAMPLES) {
         for (int i = 0; i < 3; i++) bsum[i] += g[i];
@@ -372,7 +378,7 @@ static void controlTask(void*) {
 
     Snapshot s;
     s.steps = steps; s.mode = mode; s.cutReason = cutReason;
-    s.th = th; s.thd = thd; s.thAccRaw = thAccRaw;
+    s.th = th; s.thd = thd; s.thAccRaw = thAccRaw; s.aFwd = aFwd; s.aUp = aUp;
     s.x = x; s.v = v; s.psi = psi * RAD2DEG; s.yawRate = yawRate;
     s.u0 = u0; s.uL = uL; s.uR = uR; s.wL = wL; s.wR = wR;
     s.ready = thInit && nb >= BIAS_SAMPLES;
@@ -400,10 +406,62 @@ static void sendMode(uint8_t m) {
 }
 static Snapshot getSnap() { Snapshot s; portENTER_CRITICAL(&snapMux); s = snap; portEXIT_CRITICAL(&snapMux); return s; }
 
+#ifdef WITH_COMM
+// ---------- iletisim baglantisi (hepsi cekirdek 0) ----------
+static QueueHandle_t commQ = nullptr;          // httpd / Wi-Fi gorevi -> serialTask (yalniz cekirdek 0)
+static volatile bool phoneEstop = false;       // telefondan acil stop (B/T reddedilir)
+
+void commOnCommand(const CommCmd& c) {         // kisa: yalniz kuyruga koy
+  if (commQ) xQueueSend(commQ, &c, 0);
+}
+
+void commFillTelemetry(TelemFrame& f) {        // telemetryTask (cekirdek 0), Snapshot kopyasindan
+  Snapshot s = getSnap();
+  f.tMs = millis();
+  f.thDeg = s.th; f.thdDps = s.thd; f.accFwdG = s.aFwd; f.accUpG = s.aUp;
+  f.vMps = s.v; f.psiDeg = s.psi;
+  f.motion = (s.mode == M_BAL) ? 1 : 0;        // hareket/donus henuz yok
+  f.dir = 0;
+  f.vbat = VBAT_NOM; f.vbatValid = VBAT_FITTED; f.charging = false; f.lowBatt = false;
+  f.fallen = s.mode == M_FALLEN;
+  f.estop = phoneEstop;
+  f.imuFault = s.mode == M_FALLEN && s.cutReason == CUT_IMU;
+  f.armed = s.mode == M_ARMED || s.mode == M_BAL;
+  f.watchdog = wdtTripped;
+  if (!s.ready) f.state = RS_KALIBRASYON;
+  else if (phoneEstop) f.state = RS_ACIL_STOP;
+  else if (s.mode == M_BAL) f.state = RS_DENGE_TUT;
+  else if (s.mode == M_FALLEN) f.state = RS_DUSTU;
+  else if (s.mode == M_SIGN) f.state = RS_TEST;
+  else f.state = RS_BEKLEME;
+}
+
+static const char* gloveName(uint8_t c) {
+  static const char* n[] = {"DUR", "ILERI", "GERI", "SOL", "SAG", "SARJA_GIT"};
+  return c < 6 ? n[c] : "?";
+}
+
+static void commPoll() {                       // serialTask dongusunden
+  CommCmd c;
+  while (commQ && xQueueReceive(commQ, &c, 0) == pdTRUE) {
+    if (c.type == CC_ESTOP) { phoneEstop = true; sendMode(M_IDLE); Serial.println(">> TELEFON: ACIL STOP (motorlar kapali, 'birak' ile coz)"); }
+    else if (c.type == CC_RELEASE) { phoneEstop = false; Serial.println(">> TELEFON: acil stop birakildi"); }
+    else if (c.type == CC_GLOVE) Serial.printf(">> ELDIVEN: %s (hareket henuz yok, yalniz kayit)\n", gloveName(c.a));
+  }
+  static uint32_t noteSeq = 0;
+  char buf[96];
+  while (commNoteRead(noteSeq, buf, sizeof(buf))) Serial.printf(">> %s\n", buf);
+}
+#endif
+
 static void serialTask(void*) {
   while (initErr < 0) vTaskDelay(pdMS_TO_TICKS(10));
   Serial.println();
+#ifdef WITH_COMM
+  Serial.println("=== ADIM 7: denge + Wi-Fi/WebSocket telemetri + ESP-NOW ===");
+#else
   Serial.println("=== ADIM 6: denge ===");
+#endif
   if (initErr) { Serial.println("HATA: MPU6050 acilmadi."); vTaskDelete(nullptr); return; }
   if (initTries) Serial.printf("UYARI: MPU %d kez acilamadi, I2C kurtarmayla acildi\n", initTries);
   float th0, gs; bool yawOn;
@@ -426,6 +484,9 @@ static void serialTask(void*) {
       line[n] = 0; n = 0;
       char k = toupper(line[0]);
       Snapshot s = getSnap();
+#ifdef WITH_COMM
+      if ((k == 'T' || k == 'B') && phoneEstop) { Serial.println("?? telefon acil stopu acik ('birak')"); continue; }
+#endif
       if (k == 'T') sendMode(M_SIGN);
       else if (k == 'B') sendMode(M_ARMED);
       else if (k == 'S') { sendMode(M_IDLE); if (wdtTripped) { wdtTripped = false; wdtRep = false; } }
@@ -488,6 +549,9 @@ static void serialTask(void*) {
       else if (line[0]) Serial.println("?? komut: T B S Z + - O W G P F Y D");
     }
 
+#ifdef WITH_COMM
+    commPoll();
+#endif
     Snapshot s = getSnap();
     if (s.ready && !readyRep) { Serial.println(">> hazir"); readyRep = true; }
     if (wdtTripped && !wdtRep) { Serial.println(">> WATCHDOG kesti"); wdtRep = true; }
@@ -520,6 +584,10 @@ static void serialTask(void*) {
                       (unsigned long)s.busResets);
       }
       lastTo = s.imuTimeouts; lastI2c = s.i2cErrors;
+#ifdef WITH_COMM
+      Serial.printf("# iletisim: WebSocket istemci %lu | eldiven %s | bos yigin %lu B\n", (unsigned long)commClientCount(),
+                    commGloveLinked() ? "bagli" : "yok", (unsigned long)ESP.getFreeHeap());
+#endif
     }
     vTaskDelay(pdMS_TO_TICKS(2));
   }
@@ -539,7 +607,13 @@ void setup() {
   unitR = makeQuadUnit(PIN_ENC_R_A, PIN_ENC_R_B);
   xTaskCreatePinnedToCore(controlTask, "ctrl", 4096, nullptr, configMAX_PRIORITIES - 1, &ctrlHandle, 1);
   xTaskCreatePinnedToCore(supervisorTask, "sup", 2048, nullptr, configMAX_PRIORITIES - 2, nullptr, 0);
+#ifdef WITH_COMM
+  commQ = xQueueCreate(8, sizeof(CommCmd));
+#endif
   xTaskCreatePinnedToCore(serialTask, "ser", 4096, nullptr, 1, nullptr, 0);
+#ifdef WITH_COMM
+  commStart();                                  // commTask + telemetryTask, cekirdek 0
+#endif
 }
 
 void loop() {
