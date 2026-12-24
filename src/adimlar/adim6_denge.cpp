@@ -45,9 +45,9 @@ static const char* modeName(uint8_t m) {
   switch (m) { case M_IDLE: return "BEKLE"; case M_SIGN: return "ISARET"; case M_ARMED: return "HAZIR";
                case M_BAL: return "DENGE"; default: return "XDUSTU"; }   // log harfi X (DENGE ile karismasin)
 }
-enum CutReason : uint8_t { CUT_NONE = 0, CUT_TILT, CUT_WDT, CUT_IMU, CUT_ROLL };
+enum CutReason : uint8_t { CUT_NONE = 0, CUT_TILT, CUT_WDT, CUT_IMU, CUT_ROLL, CUT_NOPWR };
 static const char* cutName(uint8_t r) {
-  switch (r) { case CUT_TILT: return "EGIM"; case CUT_WDT: return "WATCHDOG"; case CUT_IMU: return "IMU KAYBI"; case CUT_ROLL: return "YANA YATMA"; default: return "-"; }
+  switch (r) { case CUT_TILT: return "EGIM"; case CUT_WDT: return "WATCHDOG"; case CUT_IMU: return "IMU KAYBI"; case CUT_ROLL: return "YANA YATMA"; case CUT_NOPWR: return "MOTOR GUCU YOK ya da teker sikisik: acil stop/pil bak"; default: return "-"; }
 }
 
 // ---------- Cekirdekler arasi veri (kural 3) ----------
@@ -226,7 +226,8 @@ static void controlTask(void*) {
   float uF = 0;                       // suzulmus u0
   uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
   uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0, busResets = 0; int64_t lastDiagUs = 0;
-  float yawMis = 0, psiEncP = 0; bool encBad = false; uint32_t encBadCnt = 0;
+  float yawMis = 0, psiEncP = 0; bool encBad = false; uint32_t encBadCnt = 0; uint8_t encDead = 0; float sW = 0, movL = 0, movR = 0;
+  uint32_t noPwr = 0;
   bool rest = false; float thS = 0, xS = 0, vS = 0; uint32_t calmSteps = 0, restRun = 0, restSteps = 0, restExits = 0;
   float xHist[VEL_WIN + 1] = {0}; int xIdx = 0;
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
@@ -288,7 +289,12 @@ static void controlTask(void*) {
     cLp = cL; cRp = cR;
     float aL = (cL - cL0) * ENC_L_DIR * ENC_RAD, aR = (cR - cR0) * ENC_R_DIR * ENC_RAD;
     float thRad = th * DEG2RAD, thdRad = thd * DEG2RAD;
-    x = WHEEL_R * (0.5f * (aL + aR) + thRad) - x0;           // docs/03: x = r (alpha_ort + th)
+    // docs/03: x = r (alpha_ort + th). Bir enkoder susarsa orta nokta saglam teker + gyro donusunden: xL = x - psi d/2, xR = x + psi d/2
+    float dL = WHEEL_R * wL * TS, dR = WHEEL_R * wR * TS, dPsi = yawRate * DEG2RAD * TS;
+    movL += fabsf(dL) - movL * (TS / YAW_MIS_TAU_S); movR += fabsf(dR) - movR * (TS / YAW_MIS_TAU_S);
+    if (encBad && encDead == 0) encDead = (movL < 0.3f * movR) ? 1 : (movR < 0.3f * movL) ? 2 : 0;
+    sW += (encDead == 1) ? dR - dPsi * TRACK_D * 0.5f : (encDead == 2) ? dL + dPsi * TRACK_D * 0.5f : 0.5f * (dL + dR);
+    x = sW + WHEEL_R * thRad - x0;
     xIdx = (xIdx + 1) % (VEL_WIN + 1);
     float xOld = xHist[xIdx];                                   // VEL_WIN adim onceki
     xHist[xIdx] = x;
@@ -300,8 +306,7 @@ static void controlTask(void*) {
     psiEncP = psiEnc;
     if (mode != M_BAL) { yawMis = 0; encBad = false; }
     else if (!encBad && fabsf(yawMis) > YAW_MIS_LIM) { encBad = true; encBadCnt++; }
-    if (encBad) psi += yawRate * DEG2RAD * TS;                 // yalniz gyro (yavas kayar ama donmez)
-    else psi = YAW_ALPHA * (psi + yawRate * DEG2RAD * TS) + (1.0f - YAW_ALPHA) * psiEnc;
+    psi += dPsi;                                              // sapma yalniz gyrodan (24.12: enkoder kopmasi donmeye yol acti)
 
     // ---- guvenlik: once kes (kural 5) ----
     bool imuLost = (t0 - lastGoodUs) > IMU_LOST_MS * 1000 || i2cRun >= 3;
@@ -340,7 +345,7 @@ static void controlTask(void*) {
         mode = M_BAL;
         cL0 = cL; cR0 = cR; x0 = WHEEL_R * thRad;
         x = 0; v = 0; for (float& h : xHist) h = 0;
-        psi = 0; psiCmd = 0; yawI = 0; psiEncP = 0; yawMis = 0; encBad = false;
+        psi = 0; psiCmd = 0; yawI = 0; psiEncP = 0; yawMis = 0; encBad = false; encDead = 0; sW = 0;
         uF = 0;
         rest = false; calmSteps = 0; thS = th; xS = 0; vS = 0;
       }
@@ -387,6 +392,7 @@ static void controlTask(void*) {
         float ePsi = clampf(psiCmd - psi, -YAW_E_LIM, YAW_E_LIM);
         yawI = clampf(yawI + ePsi * TS, -YAW_I_LIM, YAW_I_LIM);
         delta = YAW_KP * ePsi + YAW_KD * (0.0f - yawRate * DEG2RAD) + YAW_KI * yawI;
+        delta = clampf(delta, -YAW_U_LIM, YAW_U_LIM);
       }
       uL = u0 - delta; uR = u0 + delta;
       if (my.dbOn) {
@@ -398,6 +404,12 @@ static void controlTask(void*) {
       uL = clampf(uL, MOT_KE * wL - rTot * I_LIM, MOT_KE * wL + rTot * I_LIM);
       uR = clampf(uR, MOT_KE * wR - rTot * I_LIM, MOT_KE * wR + rTot * I_LIM);
     }
+
+    // Komut buyuk ama robot hic kipirdamiyor: motor gucu yok (acil stop basili) ya da teker sikisik. Guc aniden
+    // gelirse savrulmasin, sikisik motor isinmasin diye kes. Tek adimda enOff asagida (mode DENGE degil).
+    bool still = fabsf(thd) < 5.0f && fabsf(yawRate) < 3.0f && fabsf(wL) + fabsf(wR) < 0.5f;
+    noPwr = (mode == M_BAL && still && (fabsf(uL) > NOPWR_U_V || fabsf(uR) > NOPWR_U_V)) ? noPwr + 1 : 0;
+    if (noPwr * TS > NOPWR_T_S) { mode = M_FALLEN; cutReason = CUT_NOPWR; noPwr = 0; }
 
     // ---- cikis ----
     if ((mode == M_SIGN || mode == M_BAL) && !wdtTripped && cutNow == CUT_NONE) {
@@ -629,7 +641,7 @@ static void serialTask(void*) {
     }
     if (s.encBadCnt != lastEncBad) {
       lastEncBad = s.encBadCnt;
-      Out.printf(">> UYARI: gyro ile enkoder donusu uyusmuyor (enk L %ld R %ld), sapma yalniz gyrodan\n", (long)s.encL, (long)s.encR);
+      Out.printf(">> UYARI: gyro ile enkoder donusu uyusmuyor (enk L %ld R %ld), konum saglam teker + gyrodan\n", (long)s.encL, (long)s.encR);
     }
     uint32_t now = millis();
     bool active = (s.mode == M_BAL || s.mode == M_SIGN || s.mode == M_ARMED);

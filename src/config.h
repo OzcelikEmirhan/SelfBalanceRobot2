@@ -115,7 +115,6 @@ constexpr float CF_ALPHA     = 0.995f;   // egim tamamlayici filtre (tau ~1 s)
 constexpr bool  ACC_COMP     = true;     // ivmeolcer x'ten referans ivmesini (y2) cikar
 constexpr int   VEL_WIN      = 8;        // hiz = (x_hat[k] - x_hat[k-8]) / (8*TS)
 constexpr float IMU_H        = 0.096f;   // IMU aks ustu yuksekligi [m] (bilgi)
-constexpr float YAW_ALPHA    = 0.98f;    // gyro + enkoder sapma
 
 // ---------- Denge LQR (V, SI) : u0 = -K * [x-xr, v-vr, th-thr, gyro-thdr] + uff ----------
 // Bryson: x 0.10 m, v 0.25 m/s, th 6 deg, thd 90 deg/s, u 3 V. Gecikme payi ~27 ms.
@@ -157,7 +156,10 @@ constexpr float YAW_KD    = 1.87f;
 constexpr float YAW_KI    = 33.85f;
 constexpr float YAW_MIS_TAU_S = 2.0f;  // gyro-enkoder uyusmazligi sizintili toplam
 constexpr float YAW_MIS_LIM   = 0.21f; // rad (12 deg)
-constexpr float YAW_I_LIM = 0.2f;      // rad*s
+constexpr float YAW_I_LIM = 0.03f;     // rad*s -> en cok 1 V (0,2 iken 6,8 V'a kadar sisiyordu, 24.12)
+constexpr float YAW_U_LIM = 1.5f;      // V  teker basina sapma komutu siniri
+constexpr float NOPWR_U_V = 2.5f;      // V  bu komutta robot kipirdamiyorsa motor gucu yok say
+constexpr float NOPWR_T_S = 0.5f;
 constexpr float YAW_E_LIM = 0.5f;      // rad
 
 // ---------- Rota takibi (Kanayama) ----------
