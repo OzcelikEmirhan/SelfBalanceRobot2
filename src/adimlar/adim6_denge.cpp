@@ -45,6 +45,7 @@ static const char* modeName(uint8_t m) {
   switch (m) { case M_IDLE: return "BEKLE"; case M_SIGN: return "ISARET"; case M_ARMED: return "HAZIR";
                case M_BAL: return "DENGE"; default: return "XDUSTU"; }   // log harfi X (DENGE ile karismasin)
 }
+enum MoveState : uint8_t { MV_NONE = 0, MV_RUN, MV_DONE, MV_NOENC, MV_ABORT, MV_BUSY };
 enum CutReason : uint8_t { CUT_NONE = 0, CUT_TILT, CUT_WDT, CUT_IMU, CUT_ROLL, CUT_NOPWR };
 static const char* cutName(uint8_t r) {
   switch (r) { case CUT_TILT: return "EGIM"; case CUT_WDT: return "WATCHDOG"; case CUT_IMU: return "IMU KAYBI"; case CUT_ROLL: return "YANA YATMA"; case CUT_NOPWR: return "MOTOR GUCU YOK ya da teker sikisik: acil stop/pil bak"; default: return "-"; }
@@ -62,6 +63,8 @@ struct Setpoint {             // cekirdek 0 -> 1
   float    uLpfHz;            // u0 alcak geciren kesim frekansi, 0 = kapali (deneme)
   float    dbRampV;           // olu bolge telafisinin tam devreye girdigi |u| (seri 'R')
   bool     restOn;            // durgun mod (seri 'N')
+  float    moveD;             // istenen hareket [m], + ileri (seri 'M')
+  uint32_t moveSeq;           // her hareket isteginde artar
 };
 struct Snapshot {             // cekirdek 1 -> 0
   uint32_t steps;
@@ -81,10 +84,12 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint32_t busResets;         // I2C hat kurtarma sayisi
   bool     rest;              // DENGE icinde durgun mod (motorlar frende)
   int32_t  encL, encR;        // toplam sayim, ileri +
+  float    xr;                // konum referansi [m]
+  uint8_t  moveSt;            // MV_*
   uint32_t encBadCnt;         // gyro-enkoder uyusmazligi sayisi
   uint32_t restSteps, restExits;  // durgun adim ve uyanma sayisi
 };
-static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, DB_ON_INIT, THD_SCALE_INIT, 0.0f, DB_RAMP_V_INIT, REST_ON_INIT};
+static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, DB_ON_INIT, THD_SCALE_INIT, 0.0f, DB_RAMP_V_INIT, REST_ON_INIT, 0.0f, 0};
 static Snapshot snap = {};
 static portMUX_TYPE spMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
@@ -122,6 +127,17 @@ static inline float clampf(float a, float lo, float hi) { return a < lo ? lo : (
 static inline float dbComp(float u, float vdbFwd, float vdbBwd, float ramp) {
   float s = clampf(u / ramp, -1.0f, 1.0f);
   return u + s * (s >= 0 ? vdbFwd : vdbBwd);
+}
+
+// ---------- Hareket profili (docs/03): hiz 0 -> vm -> 0, s(t) = 126t^5 - 420t^6 + 540t^7 - 315t^8 + 70t^9 ----------
+static void rampPoly(float t, float& s0, float& s1, float& s2, float& s3) {
+  if (t <= 0) { s0 = s1 = s2 = s3 = 0; return; }
+  if (t >= 1) { s0 = 1; s1 = s2 = s3 = 0; return; }
+  float t2 = t * t, t3 = t2 * t, t4 = t3 * t;
+  s0 = t4 * t * (126 + t * (-420 + t * (540 + t * (-315 + t * 70))));
+  s1 = t4 * (630 + t * (-2520 + t * (3780 + t * (-2520 + t * 630))));
+  s2 = t3 * (2520 + t * (-12600 + t * (22680 + t * (-17640 + t * 5040))));
+  s3 = t2 * (7560 + t * (-50400 + t * (113400 + t * (-105840 + t * 35280))));
 }
 
 // ---------- Enkoder ----------
@@ -239,6 +255,8 @@ static void controlTask(void*) {
   uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0, busResets = 0; int64_t lastDiagUs = 0;
   float yawMis = 0, psiEncP = 0; bool encBad = false; uint32_t encBadCnt = 0; uint8_t encDead = 0; float sW = 0, movL = 0, movR = 0;
   uint32_t noPwr = 0;
+  float yb = 0, y = 0, y1 = 0, y2 = 0, y3 = 0, y4 = 0, mvT = 0, mvVm = 0, mvTa = 1, mvTc = 0, mvD = 0, pL = 0, pR = 0;
+  uint8_t moveSt = MV_NONE; uint32_t lastMove = 0, trvL = 0, trvR = 0;
   bool rest = false; float thS = 0, xS = 0, vS = 0; uint32_t calmSteps = 0, restRun = 0, restSteps = 0, restExits = 0;
   float xHist[VEL_WIN + 1] = {0}; int xIdx = 0;
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
@@ -283,7 +301,7 @@ static void controlTask(void*) {
       }
       for (int i = 0; i < 3; i++) g[i] -= bias[i];
       thAccRaw = atan2f(-IMU_FWD_SIGN * a[IMU_AX_FWD], a[IMU_AX_UP]) * RAD2DEG;
-      float thAcc = thAccRaw - my.th0Deg;
+      float thAcc = atan2f(aFwd + y2 / 9.81f, aUp) * RAD2DEG - my.th0Deg;   // hareket ivmesi cikarilir (docs/03)
       thd = IMU_PITCH_SIGN * g[IMU_GYRO_PITCH];
       constexpr int AX_SIDE = 3 - IMU_AX_UP - IMU_AX_FWD;
       float rollAcc = atan2f(a[AX_SIDE], a[IMU_AX_UP]) * RAD2DEG;
@@ -297,6 +315,7 @@ static void controlTask(void*) {
     pcnt_unit_get_count(unitL, &cL); pcnt_unit_get_count(unitR, &cR);
     wL = (cL - cLp) * ENC_L_DIR * ENC_RAD / TS;   // teker govdeye gore [rad/s] (1 adim, akim siniri icin)
     wR = (cR - cRp) * ENC_R_DIR * ENC_RAD / TS;
+    trvL += abs(cL - cLp); trvR += abs(cR - cRp);
     cLp = cL; cRp = cR;
     float aL = (cL - cL0) * ENC_L_DIR * ENC_RAD, aR = (cR - cR0) * ENC_R_DIR * ENC_RAD;
     float thRad = th * DEG2RAD, thdRad = thd * DEG2RAD;
@@ -362,8 +381,36 @@ static void controlTask(void*) {
       }
     }
 
+    // ---- hareket referansi ----
+    if (my.moveSeq != lastMove) {
+      lastMove = my.moveSeq;
+      if (mode != M_BAL || moveSt == MV_RUN) moveSt = (moveSt == MV_RUN) ? MV_RUN : MV_BUSY;
+      else if (trvL < MOVE_ENC_MIN || trvR < MOVE_ENC_MIN) moveSt = MV_NOENC;    // enkoder saydigi gorulmeden hareket yok (kacar)
+      else {
+        mvD = clampf(my.moveD, -MOVE_D_MAX, MOVE_D_MAX);
+        float d = fabsf(mvD);
+        mvVm = fminf(MOVE_V_MAX, sqrtf(d * MOVE_A_MAX / 2.461f)); mvTa = 2.461f * mvVm / MOVE_A_MAX; mvTc = d / mvVm - mvTa;
+        if (mvTc < 0) mvTc = 0;
+        mvVm = copysignf(mvVm, mvD); mvT = 0; y = 0; pL = 0; pR = 0; moveSt = MV_RUN;
+      }
+    }
+    if (mode != M_BAL) { yb = 0; y = y1 = y2 = y3 = y4 = 0; if (moveSt == MV_RUN) moveSt = MV_ABORT; }
+    else if (moveSt == MV_RUN) {
+      mvT += TS; pL += dL; pR += dR;
+      float a0, a1, a2, a3, b0, b1, b2, b3;
+      rampPoly(mvT / mvTa, a0, a1, a2, a3); rampPoly((mvT - mvTa - mvTc) / mvTa, b0, b1, b2, b3);
+      y1 = mvVm * (a0 - b0); y2 = mvVm / mvTa * (a1 - b1); y3 = mvVm / (mvTa * mvTa) * (a2 - b2); y4 = mvVm / (mvTa * mvTa * mvTa) * (a3 - b3);
+      y += y1 * TS;
+      // referans ilerledi ama tekerlerden biri saymiyor: hareketi birak, bulundugun yerde tut
+      bool noEnc = fabsf(y) > MOVE_CHK_M && fminf(fabsf(pL), fabsf(pR)) < 0.2f * fabsf(y);
+      if (noEnc || fabsf(x - (yb + y)) > MOVE_ERR_M) { yb = x; y = y1 = y2 = y3 = y4 = 0; moveSt = MV_ABORT; }
+      else if (mvT >= 2 * mvTa + mvTc) { yb += mvD; y = y1 = y2 = y3 = y4 = 0; moveSt = MV_DONE; }
+    }
+    const float xr = yb + y - FL_X3 * y3, vr = y1 - FL_X3 * y4, thr = FL_TH2 * y2, thdr = FL_TH2 * y3;
+    const float uff = FL_U1 * y1 + FL_U2 * y2 + FL_U3 * y3 + FL_U4 * y4;
+
     // ---- durgun mod: robot dik ve sakinken motorlar frende, disliler bosluk icinde vurmaz ----
-    if (mode == M_BAL && my.restOn) {
+    if (mode == M_BAL && my.restOn && moveSt != MV_RUN) {
       constexpr float A = TS / REST_TAU_S;                    // giris karari suzulmus degerle: titrerken de girebilsin
       thS += A * (th - thS); xS += A * (x - xS); vS += A * (v - vS);
       if (!rest) {
@@ -389,7 +436,7 @@ static void controlTask(void*) {
       u0 = clampf(u0, -SIGN_TEST_VMAX, SIGN_TEST_VMAX);
       uL = u0; uR = u0;
     } else if (mode == M_BAL && !rest) {                       // durgunken u = 0, EN = 1: fren
-      u0 = -gs * (K_X * x + K_V * v + K_TH * thRad + my.thdScale * K_THD * thdRad);
+      u0 = -gs * (K_X * (x - xr) + K_V * (v - vr) + K_TH * (thRad - thr) + my.thdScale * K_THD * (thdRad - thdr)) + uff;
       if (my.uLpfHz > 0.0f) {                                  // birinci derece alcak geciren (deneme)
         float a = 1.0f - expf(-2.0f * PI * my.uLpfHz * TS);
         uF += a * (u0 - uF); u0 = uF;
@@ -443,6 +490,7 @@ static void controlTask(void*) {
     s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
     s.thdCross = thdCross; s.balSteps = balSteps;
     s.encL = (int32_t)(cL * ENC_L_DIR); s.encR = (int32_t)(cR * ENC_R_DIR); s.encBadCnt = encBadCnt;
+    s.xr = xr; s.moveSt = moveSt;
     s.rest = rest; s.restSteps = restSteps; s.restExits = restExits;
     s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit; s.busResets = busResets;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
@@ -544,13 +592,13 @@ static void serialTask(void*) {
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
   Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f, K_THD x %.2f | th0 %.2f deg | sapma %s | olu bolge telafisi %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
                 K_X, K_V, K_TH, K_THD, gs, THD_SCALE_INIT, th0, yawOn ? "acik" : "kapali", DB_ON_INIT ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
-  Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge | R <V> olu bolge rampasi | N <0/1> durgun mod");
+  Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge | R <V> olu bolge rampasi | N <0/1> durgun mod | M <m> hareket");
   Out.printf("Enkoder hatlari: sol A %c B %c | sag A %c B %c (X = bosta: kablo/besleme yok)\n", encLine[0], encLine[1], encLine[2], encLine[3]);
   Out.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
   Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
   char line[24]; int n = 0;
-  uint32_t lastEncBad = 0;
+  uint32_t lastEncBad = 0; uint8_t lastMv = MV_NONE;
   bool readyRep = false, wdtRep = false;
   uint8_t lastMode = 255;
   uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0, lastI2c = 0;
@@ -626,6 +674,12 @@ static void serialTask(void*) {
         portENTER_CRITICAL(&spMux); sp.dbOn = !sp.dbOn; on = sp.dbOn; portEXIT_CRITICAL(&spMux);
         Out.printf(">> olu bolge telafisi %s\n", on ? "acik" : "kapali");
       }
+      else if (k == 'M') {
+        float d = atof(line + 1);
+        if (fabsf(d) < 0.02f || fabsf(d) > MOVE_D_MAX) { Out.printf("?? M +-0.02..%.2f m\n", MOVE_D_MAX); continue; }
+        portENTER_CRITICAL(&spMux); sp.moveD = d; sp.moveSeq++; portEXIT_CRITICAL(&spMux);
+        Out.printf(">> hareket istegi %+.2f m\n", d); lastMv = MV_NONE;
+      }
       else if (k == 'N') {
         bool on = atoi(line + 1) != 0;
         portENTER_CRITICAL(&spMux); sp.restOn = on; portEXIT_CRITICAL(&spMux);
@@ -650,6 +704,11 @@ static void serialTask(void*) {
       if (s.mode == M_ARMED) Out.printf(" (robotu dik tut: |th| < %.0f deg, %.1f s)", TILT_START_DEG, START_HOLD_S);
       Out.println();
       lastMode = s.mode;
+    }
+    if (s.moveSt != lastMv) {
+      lastMv = s.moveSt;
+      static const char* mvN[] = {"-", "basladi", "BITTI", "RED: enkoderler henuz saymadi (tekerleri elle cevir)", "BIRAKILDI: teker saymiyor ya da konum hatasi buyuk", "RED: once denge (B)"};
+      if (lastMv) Out.printf(">> hareket %s | x %+.0f mm, ref %+.0f mm | enk L %ld R %ld\n", mvN[lastMv], s.x * 1000, s.xr * 1000, (long)s.encL, (long)s.encR);
     }
     if (s.encBadCnt != lastEncBad) {
       lastEncBad = s.encBadCnt;

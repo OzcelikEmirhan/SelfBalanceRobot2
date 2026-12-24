@@ -143,6 +143,13 @@ constexpr float FL_U4  = -0.01546f;  // sasi v5 (19.12; 969 g, AM 55.5 mm); once
 // Profil: hiz rampasi smoothstep9, Ta = 2.461*vmax/amax
 constexpr float A_MAX     = 0.5f;      // m/s^2 (ust sinir 1.2)
 constexpr float V_MAX     = 0.4f;      // m/s
+// Ilk hareket denemeleri (seri 'M', 24.12): yavas ve kisa
+constexpr float MOVE_V_MAX  = 0.15f;   // m/s
+constexpr float MOVE_A_MAX  = 0.3f;    // m/s^2
+constexpr float MOVE_D_MAX  = 0.30f;   // m
+constexpr float MOVE_CHK_M  = 0.03f;   // referans bu kadar ilerleyince tekerlerin saydigi denetlenir
+constexpr float MOVE_ERR_M  = 0.08f;   // konum hatasi bunu asarsa hareket birakilir
+constexpr uint32_t MOVE_ENC_MIN = 100; // sayim; acilistan beri her enkoder en az bu kadar saymis olmali
 // Rota takibinde (Kanayama, dusuk hiz) basit ileri besleme:
 constexpr float FF_TH_A   = 0.1501f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 0.1502f
 constexpr float FF_U_V    = 4.556f;    // u_ff  = FF_U_V * v + FF_U_A * a_f
