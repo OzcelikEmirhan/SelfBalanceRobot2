@@ -50,7 +50,7 @@ Kapalı çevrim kutuplar: −32,2; −14,9; −1,91 ± 1,14j rad/s. Gecikme pay�
 ## Hareket referansı: düz çıkış (flatness)
 Düz çıkış y (durgunken y = x) ve türevleri y1..y4'ten:
 ```
-x_r = y − 0.01221·y3      v_r = y1 − 0.01221·y4
+x_r = y − 0.01221·y2      v_r = y1 − 0.01221·y3     (24.12 düzeltme: y3/y4 yazıyordu)
 θ_r = 0.1957·y2           θ̇_r = 0.1957·y3
 u_ff = 3.505·y1 + 1.436·y2 − 0.0651·y3 − 0.01261·y4
 ```

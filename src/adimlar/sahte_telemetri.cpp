@@ -112,6 +112,7 @@ void serialTask(void*) {          // cekirdek 0
       if (c.type == CC_ESTOP) { estop = true; Out.println(">> TELEFON: ACIL STOP ('birak' ile coz)"); }
       else if (c.type == CC_RELEASE) { estop = false; Out.println(">> TELEFON: acil stop birakildi"); }
       else if (c.type == CC_GLOVE) Out.printf(">> ELDIVEN: komut %u\n", c.a);
+      else if (c.type == CC_DRIVE) Out.printf(">> TELEFON: hareket %u, %d (sahte kart: hareket yok)\n", c.a, c.v);
     }
     while (commNoteRead(noteSeq, buf, sizeof(buf))) Out.printf(">> %s\n", buf);
 

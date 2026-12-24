@@ -58,15 +58,19 @@ ESP-IDF Wi-Fi, lwIP (tcpip) ve esp_timer görevleri de çekirdek 0'da (Arduino s
 - Eldiven susarsa robot DENGE_TUT'ta kalır, durmaz.
 
 ## Eldiven → robot (ESP-NOW)
+Biçim eldiven ekibinin deposundan: `github.com/silaklc/eldiven-alici` (24.12).
 ```c
 typedef struct __attribute__((packed)) {
-  uint8_t  magic;   // 0xA5
-  uint8_t  seq;     // her yeni komutta +1
-  uint8_t  cmd;     // 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG, 5 SARJA_GIT
-  uint8_t  crc;     // basit XOR veya CRC-8
-} GloveMsg;
+  uint8_t  komut;   // 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG
+  uint8_t  sayac;   // sıra sayacı (robot kullanmıyor)
+} Paket;
 ```
-Aynı seq ikinci kez işlenmez (eldiven aynı komutu tekrar gönderebilir). Robot, eldivenin MAC adresiyle eşleşir (pairing). Paket biçimi eldiven ekibiyle (Elektronik/Biyomedikal) ortak sabitlenecek.
+- Eldiven sabit adrese gönderir: `02:C1:D7:00:00:01`. Robot bu adresi STA arayüzüne yazar (`GLOVE_RX_MAC`); AP telefon için ayrı kalır. Aynı anda bu adresle ikinci bir alıcı çalışmamalı.
+- Kanal 1 (`WIFI_CHANNEL`). Eldiven kodunda kanal seçilmediği varsayıldı. `// DOGRULA:`
+- Eldiven komut değişince hemen (3 tekrar), sabitken 10 Hz gönderir. Robot yalnız komut **değişince** hareket başlatır.
+- 500 ms paket gelmezse DUR. Bağlantı (yeniden) kurulunca önce DUR görülmeden hareket komutu kabul edilmez.
+- ILERI/GERI `GLOVE_MOVE_M`, SOL/SAG `GLOVE_TURN_DEG`. Hareket sürerken DUR: yumuşak durur; başka yön: önce durur, sonra yenisi başlar.
+- Eldiven dengeyi açmaz; denge kapalıyken komut reddedilir.
 
 ## Robot → telefon (Wi-Fi SoftAP + WebSocket)
 Robot kendi erişim noktasını açar (`WIFI_SSID` / `WIFI_PASS`, kanal `WIFI_CHANNEL`; ev modemi kullanılmaz). Telefon bağlanır, `http://192.168.4.1` basit bir izleme sayfası verir; uygulama `ws://192.168.4.1/ws` adresine bağlanır. BLE yerine Wi-Fi seçildi: ESP-NOW zaten Wi-Fi radyosunda, BLE eklenince radyo zaman paylaşımına girer (`docs/06`, 30.11 ve 24.12).
@@ -91,7 +95,7 @@ Robot → telefon, 20 Hz, ikili, little-endian, 27 bayt (tip 1):
 | 25 | şarj | uint8 | 0/1 |
 | 26 | bayraklar | uint8 | b0 düştü, b1 acil, b2 düşük pil, b3 IMU hatası, b4 pil ölçümü yok, b5 denge açık, b6 eldiven bağlı, b7 watchdog |
 
-Telefon → robot (metin): `acil` (motorlar kapanır, B/T reddedilir), `birak`. Hareket komutu yalnız eldivenden. Biçim telefon ekibiyle (Bilgisayar) ortak; robot tarafı belirler.
+Telefon → robot (metin): `acil` (motorlar kapanır, B/T reddedilir), `birak`, `ileri <cm>` / `geri <cm>` (2–30), `sol <derece>` / `sag <derece>` (5–180), `dur`. Hareket komutları uygulamadaki hareket testi içindir (25.12) ve yalnız robot dengedeyken çalışır; şartnamenin eldiven testlerinde (Ö2, Ö5) hareket yalnız eldivenden verilir. Biçim telefon ekibiyle (Bilgisayar) ortak; robot tarafı belirler.
 
 ## MPU6050 ayarları
 | Kayıt | Değer |

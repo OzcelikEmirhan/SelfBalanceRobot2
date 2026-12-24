@@ -47,7 +47,7 @@ constexpr int   IMU_INT_MIN_US = 2000;  // 21.12 yeni MPU: INT darbesi cift teti
 constexpr uint32_t I2C_HZ = 200000;    // 24.12: 400 kHz te motor calisirken I2C hatalari; 15 bayt ~0,9 ms (adim < 2 ms)
 
 // ---------- Mekanik / motor ----------
-constexpr float WHEEL_R      = 0.025f;   // m (Ø50). DOGRULA: lastikli cap / 2
+constexpr float WHEEL_R      = 0.0325f;  // m (Ø65, 24.12 kullanici bildirdi; onceki 0.025). DOGRULA: lastikli cap / 2, 15 cm hareketi cetvelle
 constexpr float TRACK_D      = 0.175f;   // m  sasi v3 lastik ortasi-ortasi; DOGRULA: olc
 constexpr float ENC_CPR      = 440.0f;   // sayim / teker turu (4x kuadratur). 21.12 olcum, 10 tur: sol +4407, sag -4402
 constexpr float ENC_L_DIR    = 1.0f;     // sol: ileri donuste sayim artiyor (olculdu 21.12)
@@ -107,7 +107,7 @@ constexpr float IMU_FWD_SIGN     = -1.0f; // +X geri
 constexpr int   IMU_GYRO_PITCH   = 1;     // Y
 constexpr float IMU_PITCH_SIGN   = -1.0f; // th_dot = -gy
 constexpr int   IMU_GYRO_YAW     = 2;     // Z (yukari ekseni)
-constexpr float IMU_YAW_SIGN     = 1.0f;  // sola donus pozitif.  DOGRULA: adim 6 isaret testinde
+constexpr float IMU_YAW_SIGN     = 1.0f;  // sola donus pozitif (25.12 robotta dogrulandi: L 45 sola dondu)
 constexpr float IMU_TH0_DEG_INIT = -1.2f; // dik tutulurken ivmeolcer egimi. DOGRULA: denge noktasi Z/O ile, NVS'e W
 
 // ---------- Kestirim ----------
@@ -119,10 +119,10 @@ constexpr float IMU_H        = 0.096f;   // IMU aks ustu yuksekligi [m] (bilgi)
 // ---------- Denge LQR (V, SI) : u0 = -K * [x-xr, v-vr, th-thr, gyro-thdr] + uff ----------
 // Bryson: x 0.10 m, v 0.25 m/s, th 6 deg, thd 90 deg/s, u 3 V. Gecikme payi ~27 ms.
 // (Onceki K = [-73.4,-72.0,-148.4,-13.9] gecikme payi yalniz 6.8 ms idi; kullanma.)
-constexpr float K_X     = -27.46f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -27.44f
-constexpr float K_V     = -27.80f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -27.77f
-constexpr float K_TH    = -58.53f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -58.99f
-constexpr float K_THD   = -6.034f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -5.952f
+constexpr float K_X     = -27.34f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -27.46
+constexpr float K_V     = -27.12f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -27.80
+constexpr float K_TH    = -55.19f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -58.53
+constexpr float K_THD   = -5.818f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -6.034
 // Acilista K'nin carpani (seri 'G' ile degisir). 24.12: tekerler sikilinca G 1,0'da ~13 Hz +-0,8 deg titresim,
 // G 0,7'de +-0,3..0,5 deg ve 20 s serbest denge. K_THD x1,3 (P 1.3) titresimi buyuttu, kullanma; bkz. THD_SCALE_INIT.
 constexpr float GAIN_SCALE_INIT = 0.7f;
@@ -132,14 +132,14 @@ constexpr float GAIN_SCALE_INIT = 0.7f;
 constexpr float THD_SCALE_INIT = 0.6f;
 
 // ---------- Duz cikis (flatness) referansi: y ve turevleri y1..y4'ten ----------
-// xr = y - FL_X3*y3 ; vr = y1 - FL_X3*y4 ; thr = FL_TH2*y2 ; thdr = FL_TH2*y3
+// xr = y - FL_X3*y2 ; vr = y1 - FL_X3*y3 (24.12 duzeltme: y3/y4 yaziyordu, birim tutmuyordu) ; thr = FL_TH2*y2 ; thdr = FL_TH2*y3
 // uff = FL_U1*y1 + FL_U2*y2 + FL_U3*y3 + FL_U4*y4
-constexpr float FL_X3  = 0.01406f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 0.01362f
-constexpr float FL_TH2 = 0.1501f;    // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 0.1502f
-constexpr float FL_U1  = 4.556f;
-constexpr float FL_U2  = 1.453f;     // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 1.539f
-constexpr float FL_U3  = -0.0812f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -0.0792f
-constexpr float FL_U4  = -0.01546f;  // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -0.01534f
+constexpr float FL_X3  = 0.01556f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 0.01406
+constexpr float FL_TH2 = 0.1693f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 0.1501
+constexpr float FL_U1  = 3.505f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 4.556
+constexpr float FL_U2  = 1.508f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 1.453
+constexpr float FL_U3  = -0.0738f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -0.0812
+constexpr float FL_U4  = -0.01615f;  // 24.12: teker Ø65, govde 1,0 kg; onceki -0.01546
 // Profil: hiz rampasi smoothstep9, Ta = 2.461*vmax/amax
 constexpr float A_MAX     = 0.5f;      // m/s^2 (ust sinir 1.2)
 constexpr float V_MAX     = 0.4f;      // m/s
@@ -147,20 +147,25 @@ constexpr float V_MAX     = 0.4f;      // m/s
 constexpr float MOVE_V_MAX  = 0.15f;   // m/s
 constexpr float MOVE_A_MAX  = 0.3f;    // m/s^2
 constexpr float MOVE_D_MAX  = 0.30f;   // m
-constexpr float MOVE_CHK_M  = 0.03f;   // referans bu kadar ilerleyince tekerlerin saydigi denetlenir
+constexpr float MOVE_CHK_M  = 0.06f;   // referans bu kadar ilerleyince tekerlerin saydigi denetlenir (24.12: 0.03 kalkis gecikmesinde yanlis alarm verdi)
+constexpr float MOVE_PSI_OK_RAD = 0.1f; // hareket sirasinda sapma bundan kucukse saymayan enkoder kopuk sayilir
 constexpr float MOVE_ERR_M  = 0.08f;   // konum hatasi bunu asarsa hareket birakilir
+constexpr float MOVE_STOP_TAU_S = 0.3f; // DUR: referans hizi bu zaman sabitiyle soner
+constexpr float TURN_W_MAX  = 0.8f;    // rad/s
+constexpr float TURN_A_MAX  = 1.6f;    // rad/s^2
+constexpr float TURN_ERR_RAD = 0.35f;  // donus hatasi bunu asarsa donus birakilir
 constexpr uint32_t MOVE_ENC_MIN = 100; // sayim; acilistan beri her enkoder en az bu kadar saymis olmali
 // Rota takibinde (Kanayama, dusuk hiz) basit ileri besleme:
-constexpr float FF_TH_A   = 0.1501f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 0.1502f
-constexpr float FF_U_V    = 4.556f;    // u_ff  = FF_U_V * v + FF_U_A * a_f
-constexpr float FF_U_A    = 1.453f;    // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki 1.539f
+constexpr float FF_TH_A   = 0.1693f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 0.1501
+constexpr float FF_U_V    = 3.505f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 4.556
+constexpr float FF_U_A    = 1.508f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 1.453
 constexpr float FF_TAU    = 0.15f;
 constexpr float W_MAX     = 2.0f;      // rad/s
 
 // ---------- Sapma PID ----------
-constexpr float YAW_KP    = 16.92f;   // sasi v3 (iz 175 mm, r 25 mm) ile wn 15 rad/s
-constexpr float YAW_KD    = 1.87f;
-constexpr float YAW_KI    = 33.85f;
+constexpr float YAW_KP    = 17.9f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 16.92
+constexpr float YAW_KD    = 2.07f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 1.87
+constexpr float YAW_KI    = 35.8f;  // 24.12: teker Ø65, govde 1,0 kg; onceki 33.85
 constexpr float YAW_MIS_TAU_S = 2.0f;  // gyro-enkoder uyusmazligi sizintili toplam
 constexpr float YAW_MIS_LIM   = 0.21f; // rad (12 deg)
 constexpr float YAW_I_LIM = 0.03f;     // rad*s -> en cok 1 V (0,2 iken 6,8 V'a kadar sisiyordu, 24.12)
@@ -178,16 +183,20 @@ constexpr float TRK_KX = 1.5f, TRK_KY = 10.0f, TRK_KPSI = 3.0f;
 #ifdef SAHTE_VERI   // yedek kart (MPU yok, sahte veri): asil robotla ayni anda acik olabilsin diye ayri ad
 constexpr const char* WIFI_SSID      = "DengeRobotu-Sahte";
 #else
-constexpr const char* WIFI_SSID      = "DengeRobotu";
+constexpr const char* WIFI_SSID      = "DengeRobotu2";  // 24.12: ad degisti, telefon eski kayitli agi kullanmasin
 #endif
-constexpr const char* WIFI_PASS      = "";  // bos = sifresiz ag (24.12 deneme: telefon "denge2026"yi kabul etmedi); doluysa en az 8 karakter
-constexpr int         WIFI_CHANNEL   = 6;            // 1, 6 veya 11
+constexpr const char* WIFI_PASS      = "denge2027";  // WPA2, en az 8 karakter; bos = sifresiz ag
+constexpr int         WIFI_CHANNEL   = 1;            // eldiven kanal secmiyor: ESP32 varsayilani 1. DOGRULA: eldiven kodunda kanal
 constexpr int8_t    WIFI_TX_QDBM   = 34;  // verici gucu, 0,25 dBm birimi (34 = 8,5 dBm). 24.12: 20 dBm'de USB beslemede brownout reset
 constexpr int         WS_PORT        = 80;           // http://192.168.4.1 , ws://192.168.4.1/ws
 constexpr int         WS_MAX_CLIENTS = 2;
-constexpr uint8_t  GLOVE_MAGIC = 0xA5;
+// Paket: 2 bayt {komut 0..4, sayac}, 10 Hz (github.com/silaklc/eldiven-alici). Eldiven bu sabit adrese gonderir;
+// robot adresi STA arayuzune yazar. Ayni anda bu adresle ikinci bir alici calismamali.
+constexpr uint8_t  GLOVE_RX_MAC[6] = {0x02, 0xC1, 0xD7, 0x00, 0x00, 0x01};
 constexpr uint8_t  GLOVE_MAC[6] = {0, 0, 0, 0, 0, 0};  // hepsi 0: her gondericiden kabul (gelistirme)
-constexpr uint32_t GLOVE_LINK_TIMEOUT_MS = 2000;
+constexpr uint32_t GLOVE_LINK_TIMEOUT_MS = 500;   // bu sure paket gelmezse DUR
+constexpr float    GLOVE_MOVE_M   = 0.15f;        // m  ILERI/GERI. Sartname ~0,5 m; alan dar oldugu icin simdilik 15 cm
+constexpr float    GLOVE_TURN_DEG = 90.0f;        // deg  SOL/SAG
 
 // ---------- Guvenlik ----------
 constexpr float TILT_CUTOFF_DEG = 25.0f;   // v5: one ~21 derecede tampon yere deger (burun tamponu v3.1 ile ayni profil)
@@ -203,3 +212,12 @@ constexpr float DOCK_EXTRA_DEG  = 5.0f;    // 19.12 son kontrol: ilk iki-ped tem
 constexpr float DOCK_LEAN_RATE  = 2.0f;    // derece/s, yaslanma hizi
 constexpr float TILT_START_DEG  = 5.0f;   // BEKLEME -> DENGE_TUT
 constexpr float START_HOLD_S    = 0.5f;
+#ifdef WITH_COMM    // adim7: bilgisayarsiz calisir, robot dik ve sakin tutulunca kendisi dengeye gecer (kullanici istegi, 25.12)
+constexpr bool     AUTO_BALANCE  = true;
+#else
+constexpr bool     AUTO_BALANCE  = false;
+#endif
+constexpr float    AUTO_TH_DEG   = 4.0f;     // deg   dengeye gecmek icin en cok egim
+constexpr float    AUTO_THD_DPS  = 20.0f;    // deg/s
+constexpr uint32_t AUTO_STILL_MS = 1000;     // bu sure dik ve sakin kalmali
+constexpr uint32_t AUTO_RETRY_MS = 3000;     // dustukten sonra bekleme

@@ -4,12 +4,19 @@ YTÜ EEF ÇDTP "Ev içi ilaç taşıma denge robotu", Modül A: iki tekerlekli, 
 
 ## Şu anki durum (21.12.2026)
 - Kablolamanın hepsi yapıldı ama **hiçbiri doğrulanmadı**. İlk iş `docs/07_baglanti_kontrolu.md` adımlarıyla bağlantıları tek tek kontrol etmek. Yazılımda henüz yalnız `src/config.h` var.
-- Sürücü 20.12'de **TB6612'den 2 × IBT-2'ye (BTS7960)** değişti. Pin haritası da o gün yeniden dağıtıldı. Geçerli olan `src/config.h`. `docs/` içinde eski sayılar kalmış olabilir; **çelişkide `config.h` geçerlidir** (ör. teker artık Ø50 mm, `WHEEL_R` 0,025 m; `docs/03`'teki Ø65 ve eski K değerleri eskidir).
+- Sürücü 20.12'de **TB6612'den 2 × IBT-2'ye (BTS7960)** değişti. Pin haritası da o gün yeniden dağıtıldı. Geçerli olan `src/config.h`. `docs/` içinde eski sayılar kalmış olabilir; **çelişkide `config.h` geçerlidir** (ör. `docs/03`'teki K değerleri eskidir). Teker Ø65 mm, `WHEEL_R` 0,0325 m (24.12).
 - Bağlantı şeması (Tinkercad tarzı çizim, kart kart pin tabloları): claude.ai'deki "Denge robotu bağlantı şeması" sayfası. Kullanıcıda açık.
 - Pil gerilimi bölücüsü (GPIO34) ve acil stop bölücüsü (GPIO36) **takılmamış olabilir**. Başlarken kullanıcıya sor. Takılı değilse pil gerilimi için sabit 11,1 V kullan; acil stop algısını devre dışı bırak (acil stop motor gücünü zaten fiziksel olarak keser).
 
 ## Kart: ESP32
 Kullanıcının kartında "ESP32D" yazıyor. Bu, ESP32-WROOM-32D modüllü bir DevKit demek; GPIO'lar herhangi bir ESP32 DevKit'le aynı. PlatformIO'da `board = esp32dev`. Kart 30 ya da 38 pinli olabilir; bu yalnız kart üstündeki pin sırasını değiştirir, kodu etkilemez. Kesin çip adını görmek için: `pio run -t upload` çıktısında "Chip is ESP32-D0WD..." satırı, ya da `pio pkg exec -- esptool.py chip_id`.
+
+## Telefon uygulaması (`app/`)
+25.12.2026'dan beri telefon uygulaması da bu depoda (React + Vite; önceki yeri `cdtp-project`, dal `phone-test-app`). Bilgisayar uygulamayı sunar ve robotla telefon arasında köprü kurar; ayrıntı `app/README.md`.
+- Çalıştırma: `cd app`, ilk seferde `npm install`, sonra `npm start`; telefonda `https://<bilgisayar-ip>:5173`. Denetim: `npm run lint` ve `npm test`.
+- WebSocket paketi ya da metin komutları (`src/iletisim/comm.*`) değişirse aynı commit'te `app/src/robot/packet.js` ve `docs/04` de değişmeli. Uygulama seri günlükteki `>> ELDIVEN:`, `>> hareket` ve `# iletisim:` satırlarını okur (`app/src/robot/gloveLog.js`, `moveLog.js`).
+- `app/data/` (kayıtlar, videolar, imza anahtarı) git'e girmez.
+- Uygulamanın kodu ve arayüzü İngilizce.
 
 ## Önce oku
 | Dosya | İçerik |
@@ -67,5 +74,5 @@ Kullanıcının kartında "ESP32D" yazıyor. Bu, ESP32-WROOM-32D modüllü bir D
 - Donanımla ilgili bir varsayım yaparsan (eksen yönü, işaret, kablo) kodda `// DOGRULA:` yorumu bırak ve kullanıcıya söyle.
 - **Motoru ilk kez döndüren ya da dengeyi açan kodu yüklemeden önce uyar:** tekerler havada ya da robot elde tutuluyor, acil stop elin altında olmalı.
 - Ölçülen değerler gelince `config.h`'yi ve ilgili `docs/` dosyasını güncelle, `docs/06_karar_kaydi.md`'ye bir satır ekle.
-- Kütle 1057 g (21.12 tartıldı). Denge kazançları (`K_*`, `FL_*`) 969 g için hesaplandı; 1057 g ile fark %2, değiştirilmedi (`docs/06`). Gerçek robotta sorun çıkarsa `reference/sim_python` ile yeniden hesapla.
+- Kütle 1057 g (21.12 tartıldı). Denge kazançları (`K_*`, `FL_*`) 24.12'de Ø65 teker ve 1,0 kg gövde ile yeniden hesaplandı (`docs/06`). Gerçek robotta sorun çıkarsa `reference/sim_python` ile yeniden hesapla.
 - Derleme: `pio run`. Yükleme: `pio run -t upload`. Seri: `pio device monitor -b 115200`. Yüklerken pil kapalı ya da acil stop basılı olsun.

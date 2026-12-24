@@ -63,12 +63,11 @@ struct MsgStatus {
   uint8_t  flags;
 };
 struct GloveMsg {
-  uint8_t magic;   // 0xA5
-  uint8_t seq;     // her yeni komutta +1
-  uint8_t cmd;     // 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG, 5 SARJA_GIT
-  uint8_t crc;     // magic ^ seq ^ cmd
+  uint8_t cmd;     // 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG
+  uint8_t seq;     // sira sayaci (kullanilmiyor: karar komut degisimine gore)
 };
 #pragma pack(pop)
+static_assert(sizeof(GloveMsg) == 2, "eldiven paketi 2 bayt (eldiven-alici deposu ile ayni)");
 static_assert(sizeof(MsgStatus) == 27, "MsgStatus 27 bayt olmali (dokumanla ayni)");
 
 enum : uint8_t {
@@ -79,7 +78,9 @@ enum : uint8_t {
 // ---------------- Eldiven (ESP-NOW) ----------------
 portMUX_TYPE s_gloveMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t s_gloveLastMs = 0, s_gloveCount = 0;
-int s_lastSeq = -1;
+uint8_t s_gloveRaw = 0;        // son gelen komut (kilitliyken de)
+uint8_t s_gloveCmd = 0;        // son iletilen komut
+bool s_gloveLocked = true;     // baglanti (yeniden) kurulunca once DUR gorulmeli: robot habersiz yurumesin
 
 bool macAllowed(const uint8_t* mac) {
   bool any = true;
@@ -93,15 +94,15 @@ void onEspNowRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len)
   if (!macAllowed(info->src_addr)) return;
   GloveMsg m;
   memcpy(&m, data, sizeof(m));
-  if (m.magic != GLOVE_MAGIC) return;
-  if ((uint8_t)(m.magic ^ m.seq ^ m.cmd) != m.crc) return;
+  if (m.cmd > 4) return;
   portENTER_CRITICAL(&s_gloveMux);
-  s_gloveLastMs = millis(); s_gloveCount++;          // baglanti canli (tekrar paketleri dahil)
+  s_gloveLastMs = millis(); s_gloveCount++;          // baglanti canli (kalp atisi dahil)
+  s_gloveRaw = m.cmd;
+  if (m.cmd == 0) s_gloveLocked = false;
+  bool fresh = !s_gloveLocked && m.cmd != s_gloveCmd; // ayni komut surerken yeniden baslatilmaz
+  if (fresh) s_gloveCmd = m.cmd;
   portEXIT_CRITICAL(&s_gloveMux);
-  if (m.seq == s_lastSeq) return;                     // ayni komut ikinci kez islenmez
-  s_lastSeq = m.seq;
-  if (m.cmd > 5) return;
-  commOnCommand({CC_GLOVE, m.cmd});
+  if (fresh) commOnCommand({CC_GLOVE, m.cmd});
 }
 
 // ---------------- WebSocket istemcileri ----------------
@@ -149,11 +150,26 @@ void onClose(httpd_handle_t, int fd) {
   close(fd);
 }
 
-// Telefon -> robot: yalniz acil stop / birak (hareket komutu yalniz eldivenden).
+// "ileri 15" / "geri 15" [cm], "sol 90" / "sag 90" [deg], "dur". Sinirlar komutu uygulayan tarafta denetlenir.
+bool parseDrive(char* s, CommCmd& c) {
+  static const char* const names[] = {"dur", "ileri", "geri", "sol", "sag"};
+  if (!strcmp(s, names[0])) { c = {CC_DRIVE, 0, 0}; return true; }
+  char* arg = strchr(s, ' ');
+  if (!arg || !isdigit((unsigned char)arg[1])) return false;
+  char* end;
+  long v = strtol(arg + 1, &end, 10);
+  if (*end || v < 1 || v > 180) return false;
+  for (uint8_t i = 1; i < 5; i++)
+    if (strlen(names[i]) == (size_t)(arg - s) && !strncmp(s, names[i], arg - s)) { c = {CC_DRIVE, i, (int16_t)v}; return true; }
+  return false;
+}
+
+// Telefon -> robot: acil stop / birak ve hareket (uygulamadaki hareket testi).
 void handleText(char* s) {
   for (char* p = s; *p; p++) *p = tolower(*p);
   if (!strcmp(s, "acil") || !strcmp(s, "estop")) commOnCommand({CC_ESTOP, 0});
   else if (!strcmp(s, "birak")) commOnCommand({CC_RELEASE, 0});
+  else { CommCmd c; if (parseDrive(s, c)) commOnCommand(c); }
 }
 
 esp_err_t wsHandler(httpd_req_t* req) {
@@ -247,8 +263,30 @@ bool startServer() {
   return true;
 }
 
+// Telefon neden baglanamiyor: her katilma / ayrilma / yanlis sifre nota yazilir (olay gorevi, cekirdek 0).
+void onApEvent(void*, esp_event_base_t base, int32_t id, void* data) {
+  if (!data) return;
+  if (base == IP_EVENT && id == IP_EVENT_ASSIGNED_IP_TO_CLIENT) {
+    auto* e = (ip_event_assigned_ip_to_client_t*)data;
+    note("Wi-Fi: ..%02X:%02X adres aldi " IPSTR, e->mac[4], e->mac[5], IP2STR(&e->ip));
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
+    auto* e = (wifi_event_ap_staconnected_t*)data;
+    note("Wi-Fi: ..%02X:%02X katildi", e->mac[4], e->mac[5]);
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+    auto* e = (wifi_event_ap_stadisconnected_t*)data;
+    note("Wi-Fi: ..%02X:%02X ayrildi, neden %u", e->mac[4], e->mac[5], e->reason);
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_WRONG_PASSWORD) {
+    auto* e = (wifi_event_ap_wrong_password_t*)data;
+    note("Wi-Fi: ..%02X:%02X YANLIS SIFRE", e->mac[4], e->mac[5]);
+  }
+}
+
 void commTask(void*) {
-  WiFi.mode(WIFI_AP);
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_AP_STA);                    // AP: telefon; STA: yalniz eldivenin gonderdigi sabit adres (hicbir aga baglanmaz)
+  bool macOk = esp_wifi_set_mac(WIFI_IF_STA, GLOVE_RX_MAC) == ESP_OK;
+  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onApEvent, nullptr);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_ASSIGNED_IP_TO_CLIENT, onApEvent, nullptr);
   const bool openAp = WIFI_PASS[0] == '\0';
   bool apOk = WiFi.softAP(WIFI_SSID, openAp ? nullptr : WIFI_PASS, WIFI_CHANNEL, 0, 4);
   esp_wifi_set_max_tx_power(WIFI_TX_QDBM);   // tepe akimi dusur (brownout)
@@ -260,7 +298,11 @@ void commTask(void*) {
        openAp ? "sifresiz" : "WPA2 sifreli", WiFi.softAPIP().toString().c_str());
   int8_t txq = 0; esp_wifi_get_max_tx_power(&txq);
   note("Verici gucu %.1f dBm", txq * 0.25f);
-  note("Robot AP MAC (eldiven buraya gondermeli): %s", WiFi.softAPmacAddress().c_str());
+  uint8_t mac[6] = {0}, ch = 0; wifi_second_chan_t ch2;
+  esp_wifi_get_mac(WIFI_IF_STA, mac); esp_wifi_get_channel(&ch, &ch2);
+  macOk = macOk && memcmp(mac, GLOVE_RX_MAC, 6) == 0;
+  note("Eldiven alicisi %s: MAC %02X:%02X:%02X:%02X:%02X:%02X kanal %u", macOk && nowOk ? "hazir" : "HATA",
+       mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ch);
   if (!nowOk) note("ESP-NOW baslatilamadi");
   if (!srvOk) note("HTTP/WebSocket sunucusu baslatilamadi");
 
@@ -269,7 +311,15 @@ void commTask(void*) {
     bool now = commGloveLinked();
     if (now != linked) {
       linked = now;
-      note("Eldiven %s", linked ? "baglandi" : "sustu (robot dengede kalir)");
+      note("Eldiven %s", linked ? "baglandi" : "sustu -> DUR (robot dengede kalir)");
+    }
+    if (!now) {                                // sustu: suren hareketi durdur, yeniden DUR gorulene kadar kilitle
+      portENTER_CRITICAL(&s_gloveMux);
+      bool stop = s_gloveCmd != 0 && (millis() - s_gloveLastMs) >= GLOVE_LINK_TIMEOUT_MS;
+      if (stop) s_gloveCmd = 0;
+      if ((millis() - s_gloveLastMs) >= GLOVE_LINK_TIMEOUT_MS) s_gloveLocked = true;
+      portEXIT_CRITICAL(&s_gloveMux);
+      if (stop) commOnCommand({CC_GLOVE, 0});
     }
     vTaskDelay(pdMS_TO_TICKS(100));
   }
@@ -384,6 +434,16 @@ bool commGloveLinked() {
   uint32_t lastMs = s_gloveLastMs, cnt = s_gloveCount;
   portEXIT_CRITICAL(&s_gloveMux);
   return cnt > 0 && (millis() - lastMs) < GLOVE_LINK_TIMEOUT_MS;
+}
+
+uint32_t commGlovePackets() {
+  portENTER_CRITICAL(&s_gloveMux); uint32_t n = s_gloveCount; portEXIT_CRITICAL(&s_gloveMux);
+  return n;
+}
+
+uint8_t commGloveRaw(bool& locked) {
+  portENTER_CRITICAL(&s_gloveMux); uint8_t c = s_gloveRaw; locked = s_gloveLocked; portEXIT_CRITICAL(&s_gloveMux);
+  return c;
 }
 
 uint32_t commClientCount() {

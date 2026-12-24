@@ -34,11 +34,12 @@ enum : uint8_t {
 
 // Gelen komutlar
 enum CommCmdType : uint8_t {
-  CC_GLOVE = 0,     // a = eldiven kodu: 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG, 5 SARJA_GIT
+  CC_GLOVE = 0,     // a = eldiven kodu: 0 DUR, 1 ILERI, 2 GERI, 3 SOL, 4 SAG (yalniz komut degisince)
   CC_ESTOP,         // telefondan acil stop
   CC_RELEASE,       // acil stop birak
+  CC_DRIVE,         // telefondan hareket (uygulamanin hareket testi): a = eldiven kodu gibi 0..4, v = ILERI/GERI [cm], SOL/SAG [deg]
 };
-struct CommCmd { CommCmdType type; uint8_t a; };
+struct CommCmd { CommCmdType type; uint8_t a; int16_t v = 0; };
 
 // ---- ana programin saglayacaklari (cekirdek 0'dan cagrilir) ----
 void commFillTelemetry(TelemFrame& f);   // telemetryTask, TELEM_HZ
@@ -47,6 +48,8 @@ void commOnCommand(const CommCmd& c);    // httpd / Wi-Fi gorevi: KISA tut (kuyr
 // ---- modulun verdikleri ----
 void commStart();                        // commTask + telemetryTask (cekirdek 0)
 bool commGloveLinked();                  // son GLOVE_LINK_TIMEOUT_MS icinde eldiven paketi geldi mi
+uint32_t commGlovePackets();             // acilistan beri gelen eldiven paketi
+uint8_t commGloveRaw(bool& locked);      // son gelen ham komut; locked: baglantidan beri DUR gorulmedi, hareket kabul edilmiyor
 uint32_t commClientCount();              // bagli WebSocket istemcisi
 bool commNoteRead(uint32_t& seq, char* out, size_t n);   // olay notlari (seri porta basmak icin)
 void commLogWrite(const uint8_t* d, size_t n);           // seri cikti kopyasi -> WebSocket metin (satir satir)
