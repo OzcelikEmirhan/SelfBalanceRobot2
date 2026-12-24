@@ -73,6 +73,7 @@ constexpr float V_DB_L_FWD   = 0.24f;    // V (5 kHz)
 constexpr float V_DB_L_BWD   = 0.24f;    // V
 constexpr float V_DB_R_FWD   = 0.48f;    // V
 constexpr float V_DB_R_BWD   = 0.36f;    // V  (simulasyon 0.55 V varsaymisti)
+constexpr float DB_RAMP_V_INIT = 0.1f;   // olu bolge telafisi |u| bu degere kadar dogrusal artar (seri 'R'; 24.12 deneniyor)
 constexpr float VBAT_LOW     = 9.9f;     // 3S dusuk pil uyarisi
 
 // ---------- IMU eksen eslemesi ----------

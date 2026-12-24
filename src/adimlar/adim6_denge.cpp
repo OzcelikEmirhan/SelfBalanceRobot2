@@ -30,7 +30,6 @@ constexpr float SIGN_TEST_VMAX = 3.0f;   // V, isaret testinde
 constexpr int   WDT_MS        = 15;
 constexpr int   IMU_LOST_MS   = 20;
 constexpr int   LOG_HZ        = 50;
-constexpr float DB_RAMP_V     = 0.1f;    // olu bolge telafisi: u += Vdb * clip(u / 0.1)
 
 constexpr int   PWM_MAX = (1 << PWM_BITS) - 1;
 constexpr float RAD2DEG = 57.29578f, DEG2RAD = 0.01745329f;
@@ -61,6 +60,7 @@ struct Setpoint {             // cekirdek 0 -> 1
   bool     dbOn;              // olu bolge telafisi
   float    thdScale;          // yalniz K_THD carpani (deneme)
   float    uLpfHz;            // u0 alcak geciren kesim frekansi, 0 = kapali (deneme)
+  float    dbRampV;           // olu bolge telafisinin tam devreye girdigi |u| (seri 'R')
 };
 struct Snapshot {             // cekirdek 1 -> 0
   uint32_t steps;
@@ -79,7 +79,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
   uint32_t busResets;         // I2C hat kurtarma sayisi
 };
-static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, true, THD_SCALE_INIT, 0.0f};
+static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, true, THD_SCALE_INIT, 0.0f, DB_RAMP_V_INIT};
 static Snapshot snap = {};
 static portMUX_TYPE spMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
@@ -112,9 +112,10 @@ static void motorVolt(int rpwm, int lpwm, float dir, float u, float vbat) {  // 
   else          { ledcWrite(rpwm, 0); ledcWrite(lpwm, d); }
 }
 static inline float clampf(float a, float lo, float hi) { return a < lo ? lo : (a > hi ? hi : a); }
-// Olu bolge telafisi (docs/03): u += Vdb * clip(u / 0.1, -1, 1); Vdb teker ve yone gore
-static inline float dbComp(float u, float vdbFwd, float vdbBwd) {
-  float s = clampf(u / DB_RAMP_V, -1.0f, 1.0f);
+// Olu bolge telafisi (docs/03): u += Vdb * clip(u / ramp, -1, 1); Vdb teker ve yone gore.
+// Genis ramp: kucuk duzeltmelerde motora "tekme" gitmez (titresim azalir), buyuk komutta tam telafi.
+static inline float dbComp(float u, float vdbFwd, float vdbBwd, float ramp) {
+  float s = clampf(u / ramp, -1.0f, 1.0f);
   return u + s * (s >= 0 ? vdbFwd : vdbBwd);
 }
 
@@ -355,8 +356,8 @@ static void controlTask(void*) {
       }
       uL = u0 - delta; uR = u0 + delta;
       if (my.dbOn) {
-        uL = dbComp(uL, V_DB_L_FWD, V_DB_L_BWD);
-        uR = dbComp(uR, V_DB_R_FWD, V_DB_R_BWD);
+        uL = dbComp(uL, V_DB_L_FWD, V_DB_L_BWD, my.dbRampV);
+        uR = dbComp(uR, V_DB_R_FWD, V_DB_R_BWD, my.dbRampV);
       }
       uL = clampf(uL, -vMax, vMax); uR = clampf(uR, -vMax, vMax);
       // akim siniri: |u - Ke*w| <= (R + Rdrv) * I_LIM
@@ -484,7 +485,7 @@ static void serialTask(void*) {
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
   Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f, K_THD x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
                 K_X, K_V, K_TH, K_THD, gs, THD_SCALE_INIT, th0, yawOn ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
-  Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge");
+  Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge | R <V> olu bolge rampasi");
   Out.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
   Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
@@ -553,6 +554,12 @@ static void serialTask(void*) {
         portENTER_CRITICAL(&spMux); sp.uLpfHz = f; portEXIT_CRITICAL(&spMux);
         Out.printf(">> u suzgeci %s %.1f Hz\n", f > 0 ? "acik" : "kapali", f);
       }
+      else if (k == 'R') {
+        float r = atof(line + 1);
+        if (r < 0.05f || r > 2.0f) { Out.println("?? R 0.05..2 V"); continue; }
+        portENTER_CRITICAL(&spMux); sp.dbRampV = r; portEXIT_CRITICAL(&spMux);
+        Out.printf(">> olu bolge telafisi rampasi %.2f V\n", r);
+      }
       else if (k == 'D') {
         bool on;
         portENTER_CRITICAL(&spMux); sp.dbOn = !sp.dbOn; on = sp.dbOn; portEXIT_CRITICAL(&spMux);
@@ -562,7 +569,7 @@ static void serialTask(void*) {
         portENTER_CRITICAL(&spMux); sp.yawOn = !sp.yawOn; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
         Out.printf(">> sapma kontrolu %s\n", yawOn ? "acik" : "kapali");
       }
-      else if (line[0]) Out.println("?? komut: T B S Z + - O W G P F Y D");
+      else if (line[0]) Out.println("?? komut: T B S Z + - O W G P F Y D R");
     }
 
 #ifdef WITH_COMM
