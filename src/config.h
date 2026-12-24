@@ -44,6 +44,7 @@ constexpr int   TELEM_HZ   = 20;
 constexpr int   PWM_FREQ   = 5000;    // 21.12: 5 kHz secildi (20 kHz'de IBT-2 her periyotta ~3.5-6.5 us kaybediyor -> buyuk olu bolge)
 constexpr int   PWM_BITS   = 10;
 constexpr int   IMU_INT_MIN_US = 2000;  // 21.12 yeni MPU: INT darbesi cift tetikliyor (400 Hz, yarisi bos). Bu sureden yakin INT yok sayilir
+constexpr uint32_t I2C_HZ = 200000;    // 24.12: 400 kHz te motor calisirken I2C hatalari; 15 bayt ~0,9 ms (adim < 2 ms)
 
 // ---------- Mekanik / motor ----------
 constexpr float WHEEL_R      = 0.025f;   // m (Ø50). DOGRULA: lastikli cap / 2

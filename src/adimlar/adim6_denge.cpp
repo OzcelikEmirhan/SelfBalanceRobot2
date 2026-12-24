@@ -73,6 +73,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint16_t imuPwr;            // IMU kayipken okunan PWR_MGMT_1 (0x40 = uyku: MPU sifirlandi), 0xFFFF = I2C cevap yok
   uint8_t  imuIntPin;         // IMU kayipken INT pini seviyesi
   uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
+  uint32_t busResets;         // I2C hat kurtarma sayisi
 };
 static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, 1.0f, true, true, 1.0f, 0.0f};
 static Snapshot snap = {};
@@ -170,20 +171,25 @@ static void IRAM_ATTR onImuInt() {
   if (hp) portYIELD_FROM_ISR();
 }
 
+// I2C kurtarma: ESP32 okuma ortasinda sifirlanirsa ya da gurultu gelirse MPU SDA'yi LOW tutabilir.
+// 9 SCL darbesi + STOP, sonra Wire yeniden. Yalniz controlTask cagirir (kural 2); ~150 us.
+static void i2cRecover(bool wasStarted) {
+  if (wasStarted) Wire.end();
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP); pinMode(PIN_I2C_SCL, OUTPUT_OPEN_DRAIN);
+  for (int i = 0; i < 9; i++) {
+    digitalWrite(PIN_I2C_SCL, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(5);
+  }
+  pinMode(PIN_I2C_SDA, OUTPUT_OPEN_DRAIN);
+  digitalWrite(PIN_I2C_SDA, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SDA, HIGH); delayMicroseconds(5);
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
+  Wire.setTimeOut(5);
+}
+
 // ---------- controlTask (cekirdek 1) ----------
 static void controlTask(void*) {
   bool ok = false;
   for (int attempt = 0; attempt < 3 && !ok; attempt++) {
-    // I2C kurtarma: ESP32 okuma ortasinda sifirlanirsa MPU SDA'yi LOW tutabilir. 9 SCL darbesi + STOP.
-    if (attempt) Wire.end();
-    pinMode(PIN_I2C_SDA, INPUT_PULLUP); pinMode(PIN_I2C_SCL, OUTPUT_OPEN_DRAIN);
-    for (int i = 0; i < 9; i++) {
-      digitalWrite(PIN_I2C_SCL, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(5);
-    }
-    pinMode(PIN_I2C_SDA, OUTPUT_OPEN_DRAIN);
-    digitalWrite(PIN_I2C_SDA, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SDA, HIGH); delayMicroseconds(5);
-    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-    Wire.setTimeOut(5);
+    i2cRecover(attempt > 0);
     uint8_t who = 0;
     ok = readRegs(0x75, &who, 1);
     ok = ok && writeReg(0x6B, 0x80); vTaskDelay(pdMS_TO_TICKS(100));
@@ -208,7 +214,7 @@ static void controlTask(void*) {
   float roll = 0;                     // yana yatma [deg], yalniz ivmeolcer
   float uF = 0;                       // suzulmus u0
   uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
-  uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0; int64_t lastDiagUs = 0;
+  uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0, busResets = 0; int64_t lastDiagUs = 0;
   float xHist[VEL_WIN + 1] = {0}; int xIdx = 0;
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
   float wL = 0, wR = 0;
@@ -290,7 +296,9 @@ static void controlTask(void*) {
       uint8_t pm = 0;
       imuPwr = readRegs(0x6B, &pm, 1) ? pm : 0xFFFF;
       imuIntPin = digitalRead(PIN_IMU_INT);
-      if (imuPwr != 0xFFFF && (pm & 0x40) && mpuConfig()) imuReinit++;
+      if (imuPwr == 0xFFFF) { i2cRecover(true); busResets++; }        // hat takildi: kurtar
+      else if ((pm & 0x40) && mpuConfig()) imuReinit++;              // MPU sifirlanmis: yeniden ayarla
+      else if (!(pm & 0x40)) mpuConfig();                            // cevap var ama INT yok: ayari tazele
     }
     if (cutNow != CUT_NONE) {
       if (mode == M_BAL || mode == M_SIGN || mode == M_ARMED) {
@@ -370,7 +378,7 @@ static void controlTask(void*) {
     s.ready = thInit && nb >= BIAS_SAMPLES;
     s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
     s.thdCross = thdCross; s.balSteps = balSteps;
-    s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit;
+    s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit; s.busResets = busResets;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
   }
 }
@@ -409,7 +417,7 @@ static void serialTask(void*) {
   char line[24]; int n = 0;
   bool readyRep = false, wdtRep = false;
   uint8_t lastMode = 255;
-  uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0;
+  uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0, lastI2c = 0;
   for (;;) {
     while (Serial.available()) {
       char c = Serial.read();
@@ -506,11 +514,12 @@ static void serialTask(void*) {
       Serial.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz\n",
                     (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
                     (unsigned long)s.staleReads, (unsigned long)s.steps, fOsc);
-      if (s.imuTimeouts != lastTo || s.imuReinit) {
-        Serial.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu\n",
-                      s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit);
+      if (s.imuTimeouts != lastTo || s.imuReinit || s.busResets || s.i2cErrors != lastI2c) {
+        Serial.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu | hat kurtarma %lu\n",
+                      s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit,
+                      (unsigned long)s.busResets);
       }
-      lastTo = s.imuTimeouts;
+      lastTo = s.imuTimeouts; lastI2c = s.i2cErrors;
     }
     vTaskDelay(pdMS_TO_TICKS(2));
   }
