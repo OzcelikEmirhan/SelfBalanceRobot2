@@ -106,6 +106,9 @@ constexpr float K_X     = -27.46f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); once
 constexpr float K_V     = -27.80f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -27.77f
 constexpr float K_TH    = -58.53f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -58.99f
 constexpr float K_THD   = -6.034f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); onceki -5.952f
+// Acilista K'nin carpani (seri 'G' ile degisir). 24.12: tekerler sikilinca G 1,0'da ~13 Hz +-0,8 deg titresim,
+// G 0,7'de +-0,3..0,5 deg ve 20 s serbest denge. K_THD x1,3 (P 1.3) titresimi buyuttu, kullanma.
+constexpr float GAIN_SCALE_INIT = 0.7f;
 
 // ---------- Duz cikis (flatness) referansi: y ve turevleri y1..y4'ten ----------
 // xr = y - FL_X3*y3 ; vr = y1 - FL_X3*y4 ; thr = FL_TH2*y2 ; thdr = FL_TH2*y3
@@ -139,7 +142,11 @@ constexpr float TRK_KX = 1.5f, TRK_KY = 10.0f, TRK_KPSI = 3.0f;
 // ---------- Wi-Fi SoftAP + WebSocket (telefon), ESP-NOW (eldiven) ----------
 // 24.12: SelfBalanceRobot (ilk depo) comm_wifi / comm_espnow kodundan tasindi. Karar: docs/06 (30.11, BLE yerine Wi-Fi).
 // ESP-NOW ayni kanali kullanir; eldiven bu kanala sabitlenmeli. Wi-Fi ve lwIP gorevleri cekirdek 0'da (sdkconfig).
+#ifdef SAHTE_VERI   // yedek kart (MPU yok, sahte veri): asil robotla ayni anda acik olabilsin diye ayri ad
+constexpr const char* WIFI_SSID      = "DengeRobotu-Sahte";
+#else
 constexpr const char* WIFI_SSID      = "DengeRobotu";
+#endif
 constexpr const char* WIFI_PASS      = "";  // bos = sifresiz ag (24.12 deneme: telefon "denge2026"yi kabul etmedi); doluysa en az 8 karakter
 constexpr int         WIFI_CHANNEL   = 6;            // 1, 6 veya 11
 constexpr int8_t    WIFI_TX_QDBM   = 34;  // verici gucu, 0,25 dBm birimi (34 = 8,5 dBm). 24.12: 20 dBm'de USB beslemede brownout reset

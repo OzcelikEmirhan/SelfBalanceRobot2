@@ -79,7 +79,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
   uint32_t busResets;         // I2C hat kurtarma sayisi
 };
-static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, 1.0f, true, true, 1.0f, 0.0f};
+static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, true, 1.0f, 0.0f};
 static Snapshot snap = {};
 static portMUX_TYPE spMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE snapMux = portMUX_INITIALIZER_UNLOCKED;
