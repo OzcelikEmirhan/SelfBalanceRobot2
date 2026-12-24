@@ -34,6 +34,9 @@
 | 21.12.2026 | IMU INT süzgeci: 2 ms içinde gelen ikinci INT yok sayılır (IMU_INT_MIN_US); adım 6'da INT_STATUS (0x3A) DATA_RDY kontrolü | Yeni kablolamada INT 400 Hz geliyordu, yarısında yeni veri yoktu (çift tetik). Süzgeçle 200 Hz, boş okuma 0 | INT'siz zamanlayıcıyla okuma |
 | 21.12.2026 | Enkoder PCNT süzgeci 1 → 10 µs (ENC_GLITCH_NS); ESP32'de enkoderlerin GND pini değiştirildi | Sağ A hattında dokunmadan binlerce µs-altı kenar, bir ara dört hat birden kesildi. GND pini değişince iki enkoder temiz (sol +466, sağ −521 / ~1 tur; kablo oynarken sayım sabit). Enkoder 3V3 ucunda 2,9 V ölçüldü (ESP32'de 3,3): bir bağlantıda direnç var, izlenecek | Yalnız yazılım süzgeci (kopmayı çözmez) |
 | 21.12.2026 | Sol enkoder motor dönerken bir kez hiç saymadı; kablo yeniden takıldıktan sonra tekrar testi temiz | 3 tur sol ±%20: −2109/+2001, −2134/+2032, −2150/+2046; sağ +2054/−2130 (her biri ~4,6–4,9 tur, 1,5 s). Kopma yeniden çıkarsa 6 pinli motor soketi ve mavi/siyah hat ilk şüpheli | — |
+| 21.12.2026 | Yeni MPU ile θ0 = −2,35° (Z, NVS'e yazıldı). İşaret testi geçti (θ>0 → ileri; sola dönüş sapma +) | Dik tutuşta ivmeölçer ortalaması | — |
+| 21.12.2026 | Denge titreşimi 7,9 Hz, ±4°; kazanç ×0,5–0,7 ve u süzgeci (8 Hz) gidermedi | Gerilim → gövde ivmesi arasında ~20 ms gecikme ölçüldü (modelde 1–5 ms); kazanç düşünce genlik değil frekans düştü → mekanik boşluk | Kazancı düşürmek, u süzgeci (genliği büyüttü) |
+| 24.12.2026 | Tekerler mile gevşekti, sıkıldı: titreşim ±4° → ±0,8° (G 1,0, ~13 Hz), ±0,3° (G 0,7). Konum ±1 mm | Asıl neden teker–mil boşluğuydu. Yüksek akımda hâlâ ara ara I2C hatası (3 adet, adım 5,9 ms) | — |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)
