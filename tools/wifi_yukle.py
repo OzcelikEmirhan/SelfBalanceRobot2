@@ -1,6 +1,6 @@
 """Robotun yazilimini USB kablosu olmadan, Wi-Fi uzerinden yukler.
 
-Calistirma:  python3 tools/wifi_yukle.py
+Calistirma:  python3 tools/wifi_yukle.py            (--zorla: robotta ayni yazilim olsa da yukler)
 1. Yazilimi derler (internet gerekmez).
 2. Bilgisayar robotun Wi-Fi'ina gecene kadar bekler.
 3. Yukler, robot yeniden baslayinca dogru yazilimin calistigini denetler.
@@ -83,7 +83,7 @@ def main():
         sys.exit(f"Robota ulasilamadi ({HOST}).")
     if now == ():
         sys.exit("Robottaki yazilim kablosuz yuklemeyi bilmiyor: bir kez USB ile yukle.")
-    if now[0] == want:
+    if now[0] == want and "--zorla" not in sys.argv:
         print("Robotta zaten bu yazilim var.")
         return
     status, text = upload(image)
