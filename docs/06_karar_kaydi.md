@@ -37,6 +37,10 @@
 | 21.12.2026 | Yeni MPU ile θ0 = −2,35° (Z, NVS'e yazıldı). İşaret testi geçti (θ>0 → ileri; sola dönüş sapma +) | Dik tutuşta ivmeölçer ortalaması | — |
 | 21.12.2026 | Denge titreşimi 7,9 Hz, ±4°; kazanç ×0,5–0,7 ve u süzgeci (8 Hz) gidermedi | Gerilim → gövde ivmesi arasında ~20 ms gecikme ölçüldü (modelde 1–5 ms); kazanç düşünce genlik değil frekans düştü → mekanik boşluk | Kazancı düşürmek, u süzgeci (genliği büyüttü) |
 | 24.12.2026 | Tekerler mile gevşekti, sıkıldı: titreşim ±4° → ±0,8° (G 1,0, ~13 Hz), ±0,3° (G 0,7). Konum ±1 mm | Asıl neden teker–mil boşluğuydu. Yüksek akımda hâlâ ara ara I2C hatası (3 adet, adım 5,9 ms) | — |
+| 24.12.2026 | Yana yatma kesmesi ROLL_CUTOFF_DEG 15° | Robot yana düşüp bir teker havada kalınca sapma kontrolü tam güçle döndürdü | — |
+| 24.12.2026 | I2C 400 → 200 kHz (I2C_HZ), açılışta ve çalışırken I2C hat kurtarma (9 SCL), MPU açma 3 deneme | Motor çalışınca 1844 I2C hatası, bir açılışta MPU açılmadı. 200 kHz'te adım 1,43 ms (< 2 ms) | Yalnız yazılım (MPU sıfırlanması sürdü) |
+| 24.12.2026 | MPU (GY-521) VCC: ESP32 3V3 → 5 V (VIN) | 3,3 V beslemede motor akımıyla MPU iki kez sıfırlandı (PWR_MGMT_1 = 0x40). 5 V'ta 20 s dengede IMU kaybı 0, I2C hatası 0, θ ±0,4–0,5°, konum ±2 cm. DOGRULA: SDA boşta ~3,3 V | Motorlara 100 nF, MPU'ya 10–100 µF (hâlâ önerilir) |
+| 24.12.2026 | Denge kazancı G 0,7 (geçici, komutla); P 1,3 belirgin fark yapmadı | G 1,0'da ±0,8°, G 0,7'de ±0,3–0,5° | — |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven paket biçimi ve eşleşme (Elektronik + Biyomedikal)

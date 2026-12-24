@@ -19,7 +19,7 @@ Kablolama bitti ama doğrulanmadı. Bu adımları sırayla yap; bir adım tutmaz
 Bip: ESP32 GND ↔ pil P− ↔ buck IN− ↔ buck OUT− ↔ iki IBT-2 B− ↔ iki IBT-2 header GND ↔ MPU GND ↔ iki enkoder siyah ↔ iki TSOP GND. Hepsi birbiriyle öter.
 
 ### A3. 3,3 V hattı
-Bip: ESP32 3V3 ↔ MPU VCC ↔ iki enkoder mavi ↔ iki IBT-2 VCC ↔ TSOP VS (araya 100 Ω varsa ~100 Ω). Hepsi öter. **IBT-2 VCC hiçbir yerde 5 V'a ya da pile bağlı olmamalı.**
+Bip: ESP32 3V3 ↔ iki enkoder mavi ↔ iki IBT-2 VCC ↔ TSOP VS (araya 100 Ω varsa ~100 Ω). Hepsi öter. **IBT-2 VCC hiçbir yerde 5 V'a ya da pile bağlı olmamalı.**
 
 ### A4. Sinyaller (ESP32 pini ↔ karşı uç, bip öter)
 | ESP32 | Karşı uç |

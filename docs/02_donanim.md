@@ -59,7 +59,7 @@ IBT-2'nin VCC ucu 3,3 V'a bağlanır (5 V'ta tampon çip 3,3 V sinyali güvenili
 ## Güç ve güvenlik (elektrik ekibiyle birlikte)
 - 3S paket BMS'li olmalı. Motor hattında gecikmeli sigorta ya da PTC (iki motor aynı anda ~3 A çekebilir → ~6 A anlık).
 - Erişilebilir acil stop / ana anahtar: motor gücünü fiziksel olarak keser.
-- ESP32 için 3S → 5 V buck regülatör; enkoder ve MPU6050 3,3 V'tan (DevKit regülatörü).
+- ESP32 için 3S → 5 V buck regülatör; enkoderler 3,3 V'tan (DevKit regülatörü). MPU6050 (GY-521) VCC 24.12'den beri 5 V'tan (VIN): 3,3 V'tan beslenince motor akımında MPU kendini sıfırlıyordu. Kartın LDO'su 3,3 V yapar, pull-up'lar 3,3 V'ta (DOGRULA: SDA boşta ~3,3 V ölçülecek).
 - Şarj durum bilgisi (CHG/STAT) ESP32'nin bir girişine de bağlanırsa telefona "şarj oluyor" gönderilebilir.
 
 ## Mekanik özet (CAD ile güncellenecek)

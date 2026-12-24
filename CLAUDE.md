@@ -26,7 +26,7 @@ Kullanıcının kartında "ESP32D" yazıyor. Bu, ESP32-WROOM-32D modüllü bir D
 | `reference/sim_python/` | Python referans modeli |
 
 ## Donanım özeti
-- ESP32 (WROOM-32D DevKit), MPU6050 (GY-521, I2C 0x68), 2 × JGB37-520 12 V 1000 RPM Hall enkoderli motor (~440 sayım/teker turu, ölçülecek), 2 × IBT-2 (BTS7960), 3S Li-ion + BMS, buck 5 V → ESP32 VIN, ESP32 3V3 → MPU, enkoderler, TSOP'lar, IBT-2 VCC.
+- ESP32 (WROOM-32D DevKit), MPU6050 (GY-521, I2C 0x68), 2 × JGB37-520 12 V 1000 RPM Hall enkoderli motor (~440 sayım/teker turu, ölçülecek), 2 × IBT-2 (BTS7960), 3S Li-ion + BMS, buck 5 V → ESP32 VIN ve MPU (GY-521) VCC (24.12, kartın kendi LDO'su 3,3 V yapar; bkz. `docs/06`), ESP32 3V3 → enkoderler, TSOP'lar, IBT-2 VCC.
 - Acil stop NC kontağı yalnız motor gücünü (VM → iki IBT-2'nin B+'sı) keser; ESP32 açık kalır.
 - **IBT-2 sürme:** her kartta R_EN ve L_EN birleşik, tek GPIO, 10 kΩ ile GND'ye çekili.
   - İleri (u > 0): RPWM = görev oranı, LPWM = 0. Geri: tersi.
