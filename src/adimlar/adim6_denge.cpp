@@ -125,6 +125,17 @@ static inline float dbComp(float u, float vdbFwd, float vdbBwd, float ramp) {
 }
 
 // ---------- Enkoder ----------
+// Acilista hat denetimi: ic yukari/asagi cekmeye ikisine de uyan hat bosta demektir (kopuk kablo ya da enkoder beslemesiz).
+static char encLine[4] = {'?', '?', '?', '?'};   // sol A, sol B, sag A, sag B: 0/1 surulen seviye, X bosta
+static void encLineTest() {
+  const int pins[4] = {PIN_ENC_L_A, PIN_ENC_L_B, PIN_ENC_R_A, PIN_ENC_R_B};
+  for (int i = 0; i < 4; i++) {
+    pinMode(pins[i], INPUT_PULLUP);   delay(2); int up = digitalRead(pins[i]);
+    pinMode(pins[i], INPUT_PULLDOWN); delay(2); int dn = digitalRead(pins[i]);
+    pinMode(pins[i], INPUT);
+    encLine[i] = (up == dn) ? (up ? '1' : '0') : 'X';
+  }
+}
 static pcnt_unit_handle_t makeQuadUnit(int pinA, int pinB) {
   pcnt_unit_config_t uc = {};
   uc.low_limit = -30000; uc.high_limit = 30000; uc.flags.accum_count = 1;
@@ -534,6 +545,7 @@ static void serialTask(void*) {
   Out.printf("K = [%.2f %.2f %.2f %.3f] x %.2f, K_THD x %.2f | th0 %.2f deg | sapma %s | olu bolge telafisi %s | egim kesme %.0f | Vpil %.1f (sabit)\n",
                 K_X, K_V, K_TH, K_THD, gs, THD_SCALE_INIT, th0, yawOn ? "acik" : "kapali", DB_ON_INIT ? "acik" : "kapali", TILT_CUTOFF_DEG, VBAT_NOM);
   Out.println("Komut: T isaret | B denge | S dur | Z th0 olc | +/- th0 | W kaydet | G <k> | P <k> | F <Hz> | Y sapma | D olu bolge | R <V> olu bolge rampasi | N <0/1> durgun mod");
+  Out.printf("Enkoder hatlari: sol A %c B %c | sag A %c B %c (X = bosta: kablo/besleme yok)\n", encLine[0], encLine[1], encLine[2], encLine[3]);
   Out.println("ROBOTU 2 s KIPIRDATMA (gyro sifir hatasi)...");
   Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
@@ -679,6 +691,7 @@ void setup() {
   motorPinsOff();  // ilk is (kural 10)
   Serial.begin(115200);
   delay(300);
+  encLineTest();
   prefs.begin("denge", false);
   float th0 = prefs.getFloat("th0", IMU_TH0_DEG_INIT);   // kalibrasyon NVS'de (kural 6)
   sp.th0Deg = th0;
