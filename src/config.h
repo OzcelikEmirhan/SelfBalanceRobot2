@@ -73,7 +73,22 @@ constexpr float V_DB_L_FWD   = 0.24f;    // V (5 kHz)
 constexpr float V_DB_L_BWD   = 0.24f;    // V
 constexpr float V_DB_R_FWD   = 0.48f;    // V
 constexpr float V_DB_R_BWD   = 0.36f;    // V  (simulasyon 0.55 V varsaymisti)
+constexpr bool  DB_ON_INIT     = false;  // olu bolge telafisi (seri 'D'). 24.12: disli boslugunda ~17 Hz titresimi besliyordu
 constexpr float DB_RAMP_V_INIT = 0.1f;   // olu bolge telafisi |u| bu degere kadar dogrusal artar (seri 'R'; 24.12 deneniyor)
+
+// ---------- Durgun mod (24.12): dik ve sakinken motorlar frende; ~15 Hz disli boslugu titresimi olmasin ----------
+// Giris: suzulmus egim/konum/hiz esik altinda REST_HOLD_S. Cikis: herhangi bir esik asilinca ayni adimda tam denge.
+// DOGRULA: esikler robotta denenecek. Hareket komutu eklenince referans degisimi de uyandirmali.
+constexpr bool  REST_ON_INIT     = false;  // seri 'N 0/1'. 24.12: cozmedi (15 s'de 17 uyanma), kapali
+constexpr float REST_TAU_S       = 0.2f;
+constexpr float REST_HOLD_S      = 0.3f;
+constexpr float REST_BLANK_S     = 0.1f;
+constexpr float REST_TH_IN_DEG   = 0.8f;
+constexpr float REST_TH_OUT_DEG  = 1.5f;
+constexpr float REST_THD_OUT_DPS = 12.0f;
+constexpr float REST_X_IN_M      = 0.02f;
+constexpr float REST_X_OUT_M     = 0.04f;
+constexpr float REST_V_IN_MPS    = 0.02f;
 constexpr float VBAT_LOW     = 9.9f;     // 3S dusuk pil uyarisi
 
 // ---------- IMU eksen eslemesi ----------
@@ -110,9 +125,10 @@ constexpr float K_THD   = -6.034f;   // sasi v5 (19.12; 969 g, AM 55.5 mm); once
 // Acilista K'nin carpani (seri 'G' ile degisir). 24.12: tekerler sikilinca G 1,0'da ~13 Hz +-0,8 deg titresim,
 // G 0,7'de +-0,3..0,5 deg ve 20 s serbest denge. K_THD x1,3 (P 1.3) titresimi buyuttu, kullanma; bkz. THD_SCALE_INIT.
 constexpr float GAIN_SCALE_INIT = 0.7f;
-// Acilista yalniz K_THD'nin ek carpani (seri 'P'). 24.12: G 0,7 ile P 0,8'de ~17 Hz titresim u0 rms 1,66 -> 0,56 V,
-// th rms 0,24 -> 0,18 deg; sim gecikme payi 44-49 ms (P 1,0: 50 ms, P 0,6: 17-22 ms, P 0,5 sinirda).
-constexpr float THD_SCALE_INIT = 0.8f;
+// Acilista yalniz K_THD'nin ek carpani (seri 'P'). 24.12: olu bolge telafisi KAPALI iken P 0,6, G 0,7'de
+// ~17 Hz titresim kesildi (thd rms 17 -> 0,4..1,1 deg/s). Telafi acikken P 0,8 bile titriyordu.
+// Dikkat: dogrusal sim gecikme payi P 0,6'da 17-22 ms (P 0,8: 44-49). G 0,5 salinimi buyuttu, kullanma.
+constexpr float THD_SCALE_INIT = 0.6f;
 
 // ---------- Duz cikis (flatness) referansi: y ve turevleri y1..y4'ten ----------
 // xr = y - FL_X3*y3 ; vr = y1 - FL_X3*y4 ; thr = FL_TH2*y2 ; thdr = FL_TH2*y3
