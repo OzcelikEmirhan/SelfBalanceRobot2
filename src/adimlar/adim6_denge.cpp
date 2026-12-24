@@ -80,6 +80,8 @@ struct Snapshot {             // cekirdek 1 -> 0
   uint32_t imuReinit;         // kayiptan sonra yeniden ayar sayisi
   uint32_t busResets;         // I2C hat kurtarma sayisi
   bool     rest;              // DENGE icinde durgun mod (motorlar frende)
+  int32_t  encL, encR;        // toplam sayim, ileri +
+  uint32_t encBadCnt;         // gyro-enkoder uyusmazligi sayisi
   uint32_t restSteps, restExits;  // durgun adim ve uyanma sayisi
 };
 static Setpoint sp = {M_IDLE, 0, IMU_TH0_DEG_INIT, GAIN_SCALE_INIT, true, DB_ON_INIT, THD_SCALE_INIT, 0.0f, DB_RAMP_V_INIT, REST_ON_INIT};
@@ -224,6 +226,7 @@ static void controlTask(void*) {
   float uF = 0;                       // suzulmus u0
   uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
   uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0, busResets = 0; int64_t lastDiagUs = 0;
+  float yawMis = 0, psiEncP = 0; bool encBad = false; uint32_t encBadCnt = 0;
   bool rest = false; float thS = 0, xS = 0, vS = 0; uint32_t calmSteps = 0, restRun = 0, restSteps = 0, restExits = 0;
   float xHist[VEL_WIN + 1] = {0}; int xIdx = 0;
   int cL0 = 0, cR0 = 0, cLp = 0, cRp = 0;
@@ -291,7 +294,14 @@ static void controlTask(void*) {
     xHist[xIdx] = x;
     v = (x - xOld) / (VEL_WIN * TS);
     float psiEnc = WHEEL_R * (aR - aL) / TRACK_D;               // rad
-    psi = YAW_ALPHA * (psi + yawRate * DEG2RAD * TS) + (1.0f - YAW_ALPHA) * psiEnc;
+    // Enkoder denetimi: gyro donusu ile enkoder donusu uyusmazsa (kopuk enkoder, kayan teker) sapmada enkodere guvenme.
+    // 24.12: sol enkoder saymayinca psi ~0 gorundu, robot 125 deg dondu.
+    yawMis += (yawRate * DEG2RAD * TS - (psiEnc - psiEncP)) - yawMis * (TS / YAW_MIS_TAU_S);
+    psiEncP = psiEnc;
+    if (mode != M_BAL) { yawMis = 0; encBad = false; }
+    else if (!encBad && fabsf(yawMis) > YAW_MIS_LIM) { encBad = true; encBadCnt++; }
+    if (encBad) psi += yawRate * DEG2RAD * TS;                 // yalniz gyro (yavas kayar ama donmez)
+    else psi = YAW_ALPHA * (psi + yawRate * DEG2RAD * TS) + (1.0f - YAW_ALPHA) * psiEnc;
 
     // ---- guvenlik: once kes (kural 5) ----
     bool imuLost = (t0 - lastGoodUs) > IMU_LOST_MS * 1000 || i2cRun >= 3;
@@ -330,7 +340,7 @@ static void controlTask(void*) {
         mode = M_BAL;
         cL0 = cL; cR0 = cR; x0 = WHEEL_R * thRad;
         x = 0; v = 0; for (float& h : xHist) h = 0;
-        psi = 0; psiCmd = 0; yawI = 0;
+        psi = 0; psiCmd = 0; yawI = 0; psiEncP = 0; yawMis = 0; encBad = false;
         uF = 0;
         rest = false; calmSteps = 0; thS = th; xS = 0; vS = 0;
       }
@@ -409,6 +419,7 @@ static void controlTask(void*) {
     s.ready = thInit && nb >= BIAS_SAMPLES;
     s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
     s.thdCross = thdCross; s.balSteps = balSteps;
+    s.encL = (int32_t)(cL * ENC_L_DIR); s.encR = (int32_t)(cR * ENC_R_DIR); s.encBadCnt = encBadCnt;
     s.rest = rest; s.restSteps = restSteps; s.restExits = restExits;
     s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit; s.busResets = busResets;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
@@ -515,6 +526,7 @@ static void serialTask(void*) {
   Out.println("Sutun: t_ms mod th thd[deg,deg/s] x[mm] v[mm/s] psi yaw[deg,deg/s] u0 uL uR[V]");
 
   char line[24]; int n = 0;
+  uint32_t lastEncBad = 0;
   bool readyRep = false, wdtRep = false;
   uint8_t lastMode = 255;
   uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0, lastI2c = 0;
@@ -615,6 +627,10 @@ static void serialTask(void*) {
       Out.println();
       lastMode = s.mode;
     }
+    if (s.encBadCnt != lastEncBad) {
+      lastEncBad = s.encBadCnt;
+      Out.printf(">> UYARI: gyro ile enkoder donusu uyusmuyor (enk L %ld R %ld), sapma yalniz gyrodan\n", (long)s.encL, (long)s.encR);
+    }
     uint32_t now = millis();
     bool active = (s.mode == M_BAL || s.mode == M_SIGN || s.mode == M_ARMED);
     if (now - lastLog >= (active ? 1000 / LOG_HZ : 500)) {
@@ -628,10 +644,10 @@ static void serialTask(void*) {
       uint32_t dc = s.thdCross - lastCross, db = s.balSteps - lastBal;
       lastCross = s.thdCross; lastBal = s.balSteps;
       float fOsc = db ? 0.5f * dc / (db * TS) : 0.0f;   // DENGE'deki thd isaret degisimi -> Hz
-      Out.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz | durgun %.1f s, uyanma %lu\n",
+      Out.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz | durgun %.1f s, uyanma %lu | enk L %ld R %ld\n",
                     (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
                     (unsigned long)s.staleReads, (unsigned long)s.steps, fOsc,
-                    s.restSteps * TS, (unsigned long)s.restExits);
+                    s.restSteps * TS, (unsigned long)s.restExits, (long)s.encL, (long)s.encR);
       if (s.imuTimeouts != lastTo || s.imuReinit || s.busResets || s.i2cErrors != lastI2c) {
         Out.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu | hat kurtarma %lu\n",
                       s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit,

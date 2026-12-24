@@ -73,8 +73,10 @@ constexpr float V_DB_L_FWD   = 0.24f;    // V (5 kHz)
 constexpr float V_DB_L_BWD   = 0.24f;    // V
 constexpr float V_DB_R_FWD   = 0.48f;    // V
 constexpr float V_DB_R_BWD   = 0.36f;    // V  (simulasyon 0.55 V varsaymisti)
-constexpr bool  DB_ON_INIT     = false;  // olu bolge telafisi (seri 'D'). 24.12: disli boslugunda ~17 Hz titresimi besliyordu
-constexpr float DB_RAMP_V_INIT = 0.1f;   // olu bolge telafisi |u| bu degere kadar dogrusal artar (seri 'R'; 24.12 deneniyor)
+// 24.12: dar rampa (0,1 V) disli boslugunda ~17 Hz titresimi besliyordu; telafi kapaliyken darbeden sonra 0,4 Hz
+// +-1,3 deg sallanma sonmuyordu. Genis rampa (1 V) ikisinin ortasi: sallanma yariya indi, hizli titresim yok.
+constexpr bool  DB_ON_INIT     = true;   // olu bolge telafisi (seri 'D')
+constexpr float DB_RAMP_V_INIT = 1.0f;   // telafi |u| bu degere kadar dogrusal artar (seri 'R')
 
 // ---------- Durgun mod (24.12): dik ve sakinken motorlar frende; ~15 Hz disli boslugu titresimi olmasin ----------
 // Giris: suzulmus egim/konum/hiz esik altinda REST_HOLD_S. Cikis: herhangi bir esik asilinca ayni adimda tam denge.
@@ -153,6 +155,8 @@ constexpr float W_MAX     = 2.0f;      // rad/s
 constexpr float YAW_KP    = 16.92f;   // sasi v3 (iz 175 mm, r 25 mm) ile wn 15 rad/s
 constexpr float YAW_KD    = 1.87f;
 constexpr float YAW_KI    = 33.85f;
+constexpr float YAW_MIS_TAU_S = 2.0f;  // gyro-enkoder uyusmazligi sizintili toplam
+constexpr float YAW_MIS_LIM   = 0.21f; // rad (12 deg)
 constexpr float YAW_I_LIM = 0.2f;      // rad*s
 constexpr float YAW_E_LIM = 0.5f;      // rad
 
