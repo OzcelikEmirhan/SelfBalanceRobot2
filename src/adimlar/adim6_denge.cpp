@@ -86,6 +86,7 @@ struct Snapshot {             // cekirdek 1 -> 0
   int32_t  encL, encR;        // toplam sayim, ileri +
   float    xr;                // konum referansi [m]
   uint8_t  moveSt;            // MV_*
+  uint8_t  encDead;           // 0 ikisi de, 1 sol yok, 2 sag yok
   uint32_t encBadCnt;         // gyro-enkoder uyusmazligi sayisi
   uint32_t restSteps, restExits;  // durgun adim ve uyanma sayisi
 };
@@ -375,7 +376,9 @@ static void controlTask(void*) {
         mode = M_BAL;
         cL0 = cL; cR0 = cR; x0 = WHEEL_R * thRad;
         x = 0; v = 0; for (float& h : xHist) h = 0;
-        psi = 0; psiCmd = 0; yawI = 0; psiEncP = 0; yawMis = 0; encBad = false; encDead = 0; sW = 0;
+        psi = 0; psiCmd = 0; yawI = 0; psiEncP = 0; yawMis = 0; encBad = false; sW = 0;
+        // acilistan beri yalniz bir teker saydiysa (elle yuvarlama) otekini bastan kullanma
+        encDead = (trvR >= MOVE_ENC_MIN && trvL * 10 < trvR) ? 1 : (trvL >= MOVE_ENC_MIN && trvR * 10 < trvL) ? 2 : 0;
         uF = 0;
         rest = false; calmSteps = 0; thS = th; xS = 0; vS = 0;
       }
@@ -385,7 +388,7 @@ static void controlTask(void*) {
     if (my.moveSeq != lastMove) {
       lastMove = my.moveSeq;
       if (mode != M_BAL || moveSt == MV_RUN) moveSt = (moveSt == MV_RUN) ? MV_RUN : MV_BUSY;
-      else if (trvL < MOVE_ENC_MIN || trvR < MOVE_ENC_MIN) moveSt = MV_NOENC;    // enkoder saydigi gorulmeden hareket yok (kacar)
+      else if (trvL < MOVE_ENC_MIN && trvR < MOVE_ENC_MIN) moveSt = MV_NOENC;    // en az bir enkoderin saydigi gorulmeden hareket yok (kacar)
       else {
         mvD = clampf(my.moveD, -MOVE_D_MAX, MOVE_D_MAX);
         float d = fabsf(mvD);
@@ -402,7 +405,7 @@ static void controlTask(void*) {
       y1 = mvVm * (a0 - b0); y2 = mvVm / mvTa * (a1 - b1); y3 = mvVm / (mvTa * mvTa) * (a2 - b2); y4 = mvVm / (mvTa * mvTa * mvTa) * (a3 - b3);
       y += y1 * TS;
       // referans ilerledi ama tekerlerden biri saymiyor: hareketi birak, bulundugun yerde tut
-      bool noEnc = fabsf(y) > MOVE_CHK_M && fminf(fabsf(pL), fabsf(pR)) < 0.2f * fabsf(y);
+      bool noEnc = fabsf(y) > MOVE_CHK_M && (encDead == 1 ? fabsf(pR) : encDead == 2 ? fabsf(pL) : fminf(fabsf(pL), fabsf(pR))) < 0.2f * fabsf(y);
       if (noEnc || fabsf(x - (yb + y)) > MOVE_ERR_M) { yb = x; y = y1 = y2 = y3 = y4 = 0; moveSt = MV_ABORT; }
       else if (mvT >= 2 * mvTa + mvTc) { yb += mvD; y = y1 = y2 = y3 = y4 = 0; moveSt = MV_DONE; }
     }
@@ -490,7 +493,7 @@ static void controlTask(void*) {
     s.stepMaxUs = stepMaxUs; s.imuTimeouts = imuTimeouts; s.i2cErrors = i2cErrors; s.staleReads = staleReads;
     s.thdCross = thdCross; s.balSteps = balSteps;
     s.encL = (int32_t)(cL * ENC_L_DIR); s.encR = (int32_t)(cR * ENC_R_DIR); s.encBadCnt = encBadCnt;
-    s.xr = xr; s.moveSt = moveSt;
+    s.encDead = encDead; s.xr = xr; s.moveSt = moveSt;
     s.rest = rest; s.restSteps = restSteps; s.restExits = restExits;
     s.imuPwr = imuPwr; s.imuIntPin = imuIntPin; s.imuReinit = imuReinit; s.busResets = busResets;
     portENTER_CRITICAL(&snapMux); snap = s; portEXIT_CRITICAL(&snapMux);
@@ -727,10 +730,10 @@ static void serialTask(void*) {
       uint32_t dc = s.thdCross - lastCross, db = s.balSteps - lastBal;
       lastCross = s.thdCross; lastBal = s.balSteps;
       float fOsc = db ? 0.5f * dc / (db * TS) : 0.0f;   // DENGE'deki thd isaret degisimi -> Hz
-      Out.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz | durgun %.1f s, uyanma %lu | enk L %ld R %ld\n",
+      Out.printf("# adim_max %lu us | imu_kacan %lu | i2c_hata %lu | bos_int %lu | adim %lu | titresim %.1f Hz | durgun %.1f s, uyanma %lu | enk L %ld R %ld%s\n",
                     (unsigned long)s.stepMaxUs, (unsigned long)s.imuTimeouts, (unsigned long)s.i2cErrors,
                     (unsigned long)s.staleReads, (unsigned long)s.steps, fOsc,
-                    s.restSteps * TS, (unsigned long)s.restExits, (long)s.encL, (long)s.encR);
+                    s.restSteps * TS, (unsigned long)s.restExits, (long)s.encL, (long)s.encR, s.encDead == 1 ? " (sol yok)" : s.encDead == 2 ? " (sag yok)" : "");
       if (s.imuTimeouts != lastTo || s.imuReinit || s.busResets || s.i2cErrors != lastI2c) {
         Out.printf("# IMU teshis: PWR_MGMT_1 %s0x%02X | INT pini %u | yeniden ayar %lu | hat kurtarma %lu\n",
                       s.imuPwr == 0xFFFF ? "CEVAP YOK " : "", s.imuPwr & 0xFF, s.imuIntPin, (unsigned long)s.imuReinit,
