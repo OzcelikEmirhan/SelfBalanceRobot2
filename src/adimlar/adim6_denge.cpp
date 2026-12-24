@@ -41,11 +41,11 @@ constexpr int BIAS_SAMPLES = 400;
 enum Mode : uint8_t { M_IDLE = 0, M_SIGN, M_ARMED, M_BAL, M_FALLEN };
 static const char* modeName(uint8_t m) {
   switch (m) { case M_IDLE: return "BEKLE"; case M_SIGN: return "ISARET"; case M_ARMED: return "HAZIR";
-               case M_BAL: return "DENGE"; default: return "DUSTU"; }
+               case M_BAL: return "DENGE"; default: return "XDUSTU"; }   // log harfi X (DENGE ile karismasin)
 }
-enum CutReason : uint8_t { CUT_NONE = 0, CUT_TILT, CUT_WDT, CUT_IMU };
+enum CutReason : uint8_t { CUT_NONE = 0, CUT_TILT, CUT_WDT, CUT_IMU, CUT_ROLL };
 static const char* cutName(uint8_t r) {
-  switch (r) { case CUT_TILT: return "EGIM"; case CUT_WDT: return "WATCHDOG"; case CUT_IMU: return "IMU KAYBI"; default: return "-"; }
+  switch (r) { case CUT_TILT: return "EGIM"; case CUT_WDT: return "WATCHDOG"; case CUT_IMU: return "IMU KAYBI"; case CUT_ROLL: return "YANA YATMA"; default: return "-"; }
 }
 
 // ---------- Cekirdekler arasi veri (kural 3) ----------
@@ -83,6 +83,7 @@ static volatile uint32_t ctrlBeatUs = 0;
 static volatile bool wdtTripped = false;
 static volatile bool ctrlStarted = false;
 static volatile int initErr = -1;
+static volatile int initTries = 0;   // basarisiz MPU acma denemesi sayisi (acilista)
 
 // ---------- Motor cikisi ----------
 static void motorPinsOff() {
@@ -171,13 +172,25 @@ static void IRAM_ATTR onImuInt() {
 
 // ---------- controlTask (cekirdek 1) ----------
 static void controlTask(void*) {
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-  Wire.setTimeOut(5);
-  uint8_t who = 0;
-  bool ok = readRegs(0x75, &who, 1);
-  ok = ok && writeReg(0x6B, 0x80); vTaskDelay(pdMS_TO_TICKS(100));
-  ok = ok && writeReg(0x6B, 0x01); vTaskDelay(pdMS_TO_TICKS(10));
-  ok = ok && mpuConfig();
+  bool ok = false;
+  for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+    // I2C kurtarma: ESP32 okuma ortasinda sifirlanirsa MPU SDA'yi LOW tutabilir. 9 SCL darbesi + STOP.
+    if (attempt) Wire.end();
+    pinMode(PIN_I2C_SDA, INPUT_PULLUP); pinMode(PIN_I2C_SCL, OUTPUT_OPEN_DRAIN);
+    for (int i = 0; i < 9; i++) {
+      digitalWrite(PIN_I2C_SCL, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(5);
+    }
+    pinMode(PIN_I2C_SDA, OUTPUT_OPEN_DRAIN);
+    digitalWrite(PIN_I2C_SDA, LOW); delayMicroseconds(5); digitalWrite(PIN_I2C_SDA, HIGH); delayMicroseconds(5);
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
+    Wire.setTimeOut(5);
+    uint8_t who = 0;
+    ok = readRegs(0x75, &who, 1);
+    ok = ok && writeReg(0x6B, 0x80); vTaskDelay(pdMS_TO_TICKS(100));
+    ok = ok && writeReg(0x6B, 0x01); vTaskDelay(pdMS_TO_TICKS(10));
+    ok = ok && mpuConfig();
+    if (!ok) { initTries = attempt + 1; vTaskDelay(pdMS_TO_TICKS(50)); }
+  }
   initErr = ok ? 0 : 1;
   if (!ok) { vTaskDelete(nullptr); return; }
   pinMode(PIN_IMU_INT, INPUT);
@@ -192,6 +205,7 @@ static void controlTask(void*) {
   float bias[3] = {0, 0, 0}; double bsum[3] = {0, 0, 0}; int nb = 0;
   float yawRate = 0, psi = 0, psiCmd = 0, yawI = 0;
   float x = 0, v = 0, x0 = 0;
+  float roll = 0;                     // yana yatma [deg], yalniz ivmeolcer
   float uF = 0;                       // suzulmus u0
   uint32_t thdCross = 0, balSteps = 0; bool thdPos = false;
   uint16_t imuPwr = 0x01; uint8_t imuIntPin = 0; uint32_t imuReinit = 0; int64_t lastDiagUs = 0;
@@ -239,6 +253,9 @@ static void controlTask(void*) {
       thAccRaw = atan2f(-IMU_FWD_SIGN * a[IMU_AX_FWD], a[IMU_AX_UP]) * RAD2DEG;
       float thAcc = thAccRaw - my.th0Deg;
       thd = IMU_PITCH_SIGN * g[IMU_GYRO_PITCH];
+      constexpr int AX_SIDE = 3 - IMU_AX_UP - IMU_AX_FWD;
+      float rollAcc = atan2f(a[AX_SIDE], a[IMU_AX_UP]) * RAD2DEG;
+      roll = thInit ? 0.9f * roll + 0.1f * rollAcc : rollAcc;    // ~50 ms suzgec (titresim)
       if (!thInit) { th = thAcc; thInit = true; }
       else th = CF_ALPHA * (th + thd * TS) + (1.0f - CF_ALPHA) * thAcc;
       // sapma hizi: X tam dusey degil, th0 kadar dondur (config.h notu)
@@ -262,7 +279,8 @@ static void controlTask(void*) {
     // ---- guvenlik: once kes (kural 5) ----
     bool imuLost = (t0 - lastGoodUs) > IMU_LOST_MS * 1000 || i2cRun >= 3;
     uint8_t cutNow = wdtTripped ? CUT_WDT : imuLost ? CUT_IMU
-                   : (thInit && fabsf(th) > TILT_CUTOFF_DEG) ? CUT_TILT : CUT_NONE;
+                   : (thInit && fabsf(th) > TILT_CUTOFF_DEG) ? CUT_TILT
+                   : (thInit && fabsf(roll) > ROLL_CUTOFF_DEG) ? CUT_ROLL : CUT_NONE;
     if (cutNow != CUT_NONE) {
       enOff();
     }
@@ -276,7 +294,7 @@ static void controlTask(void*) {
     }
     if (cutNow != CUT_NONE) {
       if (mode == M_BAL || mode == M_SIGN || mode == M_ARMED) {
-        if (mode != M_ARMED || cutNow != CUT_TILT) { mode = M_FALLEN; cutReason = cutNow; }
+        if (mode != M_ARMED || (cutNow != CUT_TILT && cutNow != CUT_ROLL)) { mode = M_FALLEN; cutReason = cutNow; }
       }
     }
 
@@ -379,6 +397,7 @@ static void serialTask(void*) {
   Serial.println();
   Serial.println("=== ADIM 6: denge ===");
   if (initErr) { Serial.println("HATA: MPU6050 acilmadi."); vTaskDelete(nullptr); return; }
+  if (initTries) Serial.printf("UYARI: MPU %d kez acilamadi, I2C kurtarmayla acildi\n", initTries);
   float th0, gs; bool yawOn;
   portENTER_CRITICAL(&spMux); th0 = sp.th0Deg; gs = sp.gainScale; yawOn = sp.yawOn; portEXIT_CRITICAL(&spMux);
   Serial.printf("K = [%.2f %.2f %.2f %.3f] x %.2f | th0 %.2f deg | sapma %s | egim kesme %.0f | Vpil %.1f (sabit)\n",

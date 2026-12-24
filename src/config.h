@@ -137,6 +137,7 @@ constexpr float TRK_KX = 1.5f, TRK_KY = 10.0f, TRK_KPSI = 3.0f;
 
 // ---------- Guvenlik ----------
 constexpr float TILT_CUTOFF_DEG = 25.0f;   // v5: one ~21 derecede tampon yere deger (burun tamponu v3.1 ile ayni profil)
+constexpr float ROLL_CUTOFF_DEG = 15.0f;   // 24.12 yana yatma kesmesi (ivmeolcer, ~50 ms suzgec). 175 mm izde bir teker ~1 cm kalkinca ~3 derece
 constexpr float DOCK_LEAN_DEG   = 10.0f;   // UST SINIR. 19.12: robot PIN_DOCK_ADC temas verene kadar yavasca one yatar, temas + 1 derece; serit yaylari yuku tasir, denge 7-12.7 derece
 // 19.12 istasyonda durma: temas (PIN_DOCK_ADC > DOCK_V_MIN) ve egim DOCK_LEAN_DEG'de 0.5 s sabitse motorlari
 // KISA DEVRE FRENE al (IBT-2: EN = HIGH, RPWM = LPWM = LOW). EN LOW serbest birakir (teker kolay doner);
