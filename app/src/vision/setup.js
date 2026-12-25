@@ -12,9 +12,19 @@ export function defaultSetup() {
   };
 }
 
-/** The markers printed for the real robot and station: original ArUco, station 1, robot 0, black square 3.3 cm. */
+/**
+ * The markers printed for the real robot and station: original ArUco, station 1, robot 0, black square
+ * 3.3 cm. The right side of the robot's marker faces the robot's left (seen in the recorded 1 m drives).
+ */
 export function realSetup() {
-  return { ...defaultSetup(), family: 'legacy', ids: { station: 1, robot: 0 }, stationSize: 0.033 };
+  const setup = defaultSetup();
+  return { ...setup, family: 'legacy', ids: { station: 1, robot: 0 }, stationSize: 0.033, mounts: { ...setup.mounts, robot: { ...setup.mounts.robot, turn: -90 } } };
+}
+
+/** A setup saved before `turn` existed gets the real robot's. */
+export function completeSetup(setup) {
+  const { station, robot } = setup.mounts;
+  return { ...setup, mounts: { station, robot: { ...robot, turn: robot.turn ?? realSetup().mounts.robot.turn } } };
 }
 
 export function setupError(setup) {
@@ -26,6 +36,7 @@ export function setupError(setup) {
   if (new Set(ids).size !== ids.length) return 'Assign a different marker ID to each role.';
   if (![setup.stationSize, setup.stationDepth, setup.robotDepth, setup.focalPx].every((n) => Number.isFinite(n) && n > 0)) return 'Marker size, body depths and focal length must be positive.';
   if (Object.values(setup.mounts).some((m) => !m || !Number.isFinite(m.height) || m.height < 0 || !Number.isFinite(m.forward))) return 'Marker heights must be nonnegative; offsets must be finite.';
+  if (![undefined, 0, 90, 180, -90].includes(setup.mounts.robot.turn)) return 'Choose which way the robot marker faces.';
   return '';
 }
 

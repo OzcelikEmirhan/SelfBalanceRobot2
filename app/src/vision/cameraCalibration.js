@@ -253,15 +253,16 @@ export function pixelToPlane(cal, p, height) {
 /**
  * Metric pose of a level marker at a known height: its centre (F frame) and +X heading
  * (radians, counter-clockwise from F's +X). `forward` shifts the result back from the marker
- * centre to its object's reference point (0 = the marker sits on that point).
+ * centre to its object's reference point (0 = the marker sits on that point). `turn`: the object's
+ * forward direction relative to the marker's right side, in degrees, counter-clockwise from above.
  */
-export function measureMarker(cal, corners, { height, forward = 0 }) {
+export function measureMarker(cal, corners, { height, forward = 0, turn = 0 }) {
   const pts = corners.map((c) => pixelToPlane(cal, c, height));
   if (pts.some((p) => !p)) return null;
   const cx = pts.reduce((s, p) => s + p.x, 0) / 4, cy = pts.reduce((s, p) => s + p.y, 0) / 4;
   // +X edge direction averaged over the top and bottom edges.
   const ex = (pts[1].x - pts[0].x) + (pts[2].x - pts[3].x), ey = (pts[1].y - pts[0].y) + (pts[2].y - pts[3].y);
-  const heading = Math.atan2(ey, ex);
+  const heading = Math.atan2(ey, ex) + (turn * Math.PI) / 180;
   const side = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)
     + Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 4;
   return { x: cx - forward * Math.cos(heading), y: cy - forward * Math.sin(heading), heading: wrap(heading), side };

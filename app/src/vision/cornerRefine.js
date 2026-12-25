@@ -14,7 +14,7 @@
  */
 // Pixels are gamma-encoded (sRGB); edge blur happens in linear light, so the edge's true position is
 // the steepest point of the *linear* intensity profile. Measuring on encoded values biases it inward.
-const LINEAR = Float32Array.from({ length: 256 }, (_, v) => {
+export const LINEAR = Float32Array.from({ length: 256 }, (_, v) => {
   const c = v / 255;
   return 255 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 });

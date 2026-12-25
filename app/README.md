@@ -72,9 +72,14 @@ evidence*, never a pass. Lost packets do not decide a test; the live view shows 
 Defaults: original ArUco with ID 1 on the station and 0 on the robot, black square 3.3 cm. The simulation
 uses its own markers (OpenCV 5×5, ID 0 station, 1 robot). The medicine box has no marker.
 Lay them flat and keep a white margin. The right side of the printed station marker faces out of the
-dock; the right side of the robot marker faces the driving direction. Enter your real IDs, sizes and heights under
+dock. Which way the right side of the robot marker faces is a setting (on the real robot: its left). Enter your real IDs, sizes and heights under
 **Marker setup**: distances depend on them. Compare the camera height shown there with a tape
 measure, and check one known distance before a real test.
+
+**Motion blur.** At 0.15 m/s a 3.3 cm marker smears by about one of its cells in a 1/30 s image, at any
+distance, so its ID cannot be read while the robot drives. Once the robot's marker has been read, the app
+follows it by its known pattern, smeared the same way (`src/vision/markerFollower.js`). It must be read
+once while the robot stands still. A bigger printed marker or more light also reduces the blur.
 
 **Range.** A marker is read from about 12 pixels across, less if it is sharp and seen from above. The
 camera is asked for 1920×1080. Range grows in proportion to the printed size: a marker twice as big is

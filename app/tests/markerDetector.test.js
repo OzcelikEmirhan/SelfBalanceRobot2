@@ -6,24 +6,32 @@ import { realSetup, setupError } from '../src/vision/setup.js';
 let seed = 5;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-/** Markers printed on white paper lying on a cluttered mid-grey floor, 4×4 supersampled, with sensor noise. */
+const linear = (v) => (v / 255) ** 2.2, encoded = (v) => 255 * v ** (1 / 2.2);
+
+/**
+ * Markers printed on white paper lying on a cluttered mid-grey floor, 4×4 supersampled, with sensor noise.
+ * margin: width of the white paper around the marker, in cells. smear: [dx, dy] px moved during the
+ * exposure; light adds up, not grey levels.
+ */
 function scene(markers, { family = 'legacy', width = 640, height = 480, clutter = 60, noise = 3 } = {}) {
   const grey = new Float32Array(width * height).fill(130);
   for (let k = 0; k < clutter; k++) {
     const x0 = Math.floor(random() * width), y0 = Math.floor(random() * height), w = 4 + random() * 60, h = 4 + random() * 60, v = random() * 255;
     for (let y = y0; y < Math.min(height, y0 + h); y++) for (let x = x0; x < Math.min(width, x0 + w); x++) grey[y * width + x] = v;
   }
-  for (const { id, x, y, side, turn = 0, squash = 1 } of markers) {
-    const bits = markerBits(family, id), cells = bits.length + 2, reach = side * 1.2;
+  for (const { id, x, y, side, turn = 0, squash = 1, margin = 1.5, smear } of markers) {
+    const bits = markerBits(family, id), cells = bits.length + 2, reach = side * 1.2, steps = smear ? 9 : 1;
     for (let py = Math.floor(y - reach); py < y + reach; py++) for (let px = Math.floor(x - reach); px < x + reach; px++) {
       let sum = 0;
-      for (let s = 0; s < 16; s++) {
-        const dx = px + ((s % 4) + 0.5) / 4 - x, dy = (py + (Math.floor(s / 4) + 0.5) / 4 - y) / squash;
-        const col = Math.floor(((dx * Math.cos(turn) + dy * Math.sin(turn)) / side + 0.5) * cells), row = Math.floor(((-dx * Math.sin(turn) + dy * Math.cos(turn)) / side + 0.5) * cells);
-        if (row < -1.5 || col < -1.5 || row > cells + 0.5 || col > cells + 0.5) sum += grey[py * width + px];
-        else sum += bits[row - 1]?.[col - 1] || row < 0 || col < 0 || row >= cells || col >= cells ? 225 : 35;
+      const add = (v) => { sum += smear ? linear(v) : v; };
+      for (let s = 0; s < 16 * steps; s++) {
+        const along = smear ? (Math.floor(s / 16) + 0.5) / steps - 0.5 : 0;
+        const dx = px + ((s % 4) + 0.5) / 4 - x - along * (smear?.[0] ?? 0), dy = (py + (Math.floor((s % 16) / 4) + 0.5) / 4 - y - along * (smear?.[1] ?? 0)) / squash;
+        const u = ((dx * Math.cos(turn) + dy * Math.sin(turn)) / side + 0.5) * cells, v = ((-dx * Math.sin(turn) + dy * Math.cos(turn)) / side + 0.5) * cells, col = Math.floor(u), row = Math.floor(v);
+        if (u < -margin || v < -margin || u > cells + margin || v > cells + margin) add(grey[py * width + px]);
+        else add(bits[row - 1]?.[col - 1] || row < 0 || col < 0 || row >= cells || col >= cells ? 225 : 35);
       }
-      grey[py * width + px] = sum / 16;
+      grey[py * width + px] = smear ? encoded(sum / 16 / steps) : sum / 16;
     }
   }
   const data = new Uint8ClampedArray(width * height * 4);
@@ -76,4 +84,33 @@ test('the printed markers of the real robot and station are the defaults and are
     const found = detector.detect(scene([a, b]));
     for (const m of [a, b]) assert.ok(found.some((f) => f.id === m.id && near(f, m)), `marker ${m.id} at turn ${turn.toFixed(2)}`);
   }
+});
+
+/** Robot marker 0, with the thin white edge of the real one, stands, then drives at 4.5 marker sides per second (0.15 m/s for 3.3 cm); 1/30 s exposure. */
+function drive(detector, { side = 28, angle = 2.1, gone = Infinity } = {}) {
+  const fixed = { id: 1, x: 90, y: 90, side, turn: 0.4 }, dt = 0.2, top = 4.5 * side, seen = [];
+  let along = 0, speed = 0;
+  for (let i = 0; i < 16; i++) {
+    const next = i < 2 ? 0 : Math.min(top, speed + 9 * side * dt); // reaches full speed in 0.5 s
+    along += ((speed + next) / 2) * dt; speed = next;
+    const at = { id: 0, x: 480 + Math.cos(angle) * along, y: 60 + Math.sin(angle) * along, side, turn: 0.9, margin: 0.4, smear: [(Math.cos(angle) * speed) / 30, (Math.sin(angle) * speed) / 30] };
+    const image = scene(i >= gone ? [fixed] : [fixed, at]);
+    const m = detector.detect(image, 50 + i * dt).find((f) => f.id === 0);
+    seen.push(m ? { blurred: Boolean(m.blurred), near: near(m, at), turn: Math.atan2(m.corners[1].y - m.corners[0].y, m.corners[1].x - m.corners[0].x) } : null);
+  }
+  return seen;
+}
+
+test('a robot marker smeared by driving is still followed, at the right place and angle', () => {
+  const options = { wanted: [1, 0] };
+  assert.ok(drive(createMarkerDetector('legacy', options)).filter(Boolean).length < 10, 'the blur is strong enough to hide the ID');
+  const seen = drive(createMarkerDetector('legacy', { ...options, follow: 0 }));
+  seen.forEach((m, i) => assert.ok(m?.near && Math.abs(m.turn - 0.9) < 0.12, `image ${i}: ${JSON.stringify(m)}`));
+  assert.ok(seen.some((m) => m.blurred));
+});
+
+test('a followed marker that disappears is not reported any more', () => {
+  const seen = drive(createMarkerDetector('legacy', { wanted: [1, 0], follow: 0 }), { gone: 9 });
+  assert.ok(seen.slice(0, 9).every(Boolean));
+  assert.deepEqual(seen.slice(9), Array(7).fill(null));
 });

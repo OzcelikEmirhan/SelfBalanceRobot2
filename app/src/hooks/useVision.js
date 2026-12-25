@@ -27,7 +27,7 @@ export function useVision({ camera, setup, tiltRef, locked, onFrame, onInvalid }
     const calibrator = createStationCalibrator({ id: setup.ids.station, size: setup.stationSize, height: setup.mounts.station.height });
     const geometry = setupGeometry(setup);
     const grab = document.createElement('canvas'), ctx = grab.getContext('2d', { willReadFrequently: true });
-    let motion = createMotionEstimator(), seq = 0, ignoreUpTo = 0, busy = false, lastMark = null, lastResultAt = nowS(), cleared = true;
+    let motion = createMotionEstimator(), seq = 0, ignoreUpTo = 0, busy = false, lastMark = null, lastLook = 0, lastResultAt = nowS(), cleared = true;
 
     const reset = (reason) => {
       ignoreUpTo = seq; // an image already being analysed belongs to the old state
@@ -60,8 +60,9 @@ export function useVision({ camera, setup, tiltRef, locked, onFrame, onInvalid }
       if (!cleared && t - lastResultAt > STALE_S) { cleared = true; setVision((v) => ({ ...v, markers: [], metric: null, motion: NOTHING.motion })); }
       const { element } = camera, mark = camera.mark();
       const width = element.videoWidth ?? element.width, height = element.videoHeight ?? element.height;
-      if (busy || !width || mark === null || mark === lastMark) return;
+      if (busy || t - lastLook < 0.95 / DETECTION_HZ || !width || mark === null || mark === lastMark) return;
       lastMark = mark;
+      lastLook = t;
       if (width !== grab.width || height !== grab.height) {
         const first = seq === 0;
         grab.width = width;
@@ -71,8 +72,8 @@ export function useVision({ camera, setup, tiltRef, locked, onFrame, onInvalid }
       ctx.drawImage(element, 0, 0, width, height);
       const image = ctx.getImageData(0, 0, width, height);
       busy = true;
-      worker.postMessage({ image, family: setup.family, wanted: Object.values(setup.ids), t, seq: ++seq }, [image.data.buffer]);
-    }, 1000 / DETECTION_HZ);
+      worker.postMessage({ image, family: setup.family, wanted: Object.values(setup.ids), follow: setup.ids.robot, t, seq: ++seq }, [image.data.buffer]);
+    }, 20); // often, so that a slow phone takes the next image as soon as it has finished the last one
 
     return () => { clearInterval(timer); worker.terminate(); handlers.current.onInvalid('configuration-changed'); setVision(NOTHING); };
   }, [camera, setup, tiltRef]);

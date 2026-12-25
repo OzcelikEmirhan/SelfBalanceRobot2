@@ -1,6 +1,7 @@
 import aruco from 'js-aruco';
 import { refineCorners } from './cornerRefine.js';
 import { createOutlineFinder } from './outlines.js';
+import { createMarkerFollower, squareToQuad } from './markerFollower.js';
 import dictionary from './aruco6x6_250.json' with { type: 'json' };
 import dictionary5 from './aruco5x5_100.json' with { type: 'json' };
 const { CV } = aruco;
@@ -29,15 +30,6 @@ const MIN_MARGIN = 0.12; // every cell must differ from the black/white midpoint
 // Neighbourhood radii for finding dark shapes, as shares of the image's long side. The small one
 // separates small markers from their surroundings; the large one bridges blur.
 const RADII = [0.0016, 0.004];
-
-/** Maps the unit square (0,0) (1,0) (1,1) (0,1) onto the four corners. */
-function squareToQuad([a, b, c, d]) {
-  const sx = a.x - b.x + c.x - d.x, sy = a.y - b.y + c.y - d.y;
-  const dx1 = b.x - c.x, dx2 = d.x - c.x, dy1 = b.y - c.y, dy2 = d.y - c.y, det = dx1 * dy2 - dx2 * dy1;
-  const g = (sx * dy2 - dx2 * sy) / det, h = (dx1 * sy - sx * dy1) / det;
-  const m = [b.x - a.x + g * b.x, d.x - a.x + h * d.x, b.y - a.y + g * b.y, d.y - a.y + h * d.y];
-  return (u, v) => { const w = g * u + h * v + 1; return { x: (m[0] * u + m[1] * v + a.x) / w, y: (m[2] * u + m[3] * v + a.y) / w }; };
-}
 
 /** Grey level at continuous image coordinates (pixel i covers [i, i + 1)), clamped to the image. */
 function greyAt({ width, height, data }, x, y) {
@@ -91,6 +83,8 @@ const centre = (q) => ({ x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4, y: (q[0].y 
 const sideOf = (q) => q.reduce((s, p, i) => s + Math.hypot(q[(i + 1) % 4].x - p.x, q[(i + 1) % 4].y - p.y), 0) / 4;
 
 const FULL_EVERY = 10; // while tracking, still search the whole image this often
+const LOST_AFTER_S = 1.5; // a followed marker is looked for this long after it was last seen
+const UNREAD_LIMIT_S = 15; // and followed this long without its ID being read (1 m takes about 8 s)
 
 /**
  * detect(image: RGBA) → [{ id, corners }], corners clockwise from the marker's top left in continuous
@@ -100,13 +94,17 @@ const FULL_EVERY = 10; // while tracking, still search the whole image this ofte
  * wanted: the IDs that matter. Once all of them have been seen, only the surroundings of the last
  * detections are searched, which is what makes full-HD video affordable on a phone. If one of them is
  * not found there, the same image is searched completely, so tracking never costs a detection.
+ *
+ * follow: an ID that moves. Once read, it is also found while motion blur hides its ID (see
+ * markerFollower.js); such a detection has blurred: true. That needs t, the time of the image in seconds.
  */
-export function createMarkerDetector(family = '5x5_100', { wanted = [] } = {}) {
+export function createMarkerDetector(family = '5x5_100', { wanted = [], follow } = {}) {
   const dictionaryOf = FAMILIES[family];
   if (!dictionaryOf) throw new Error(`Unsupported marker family: ${family}`);
   const finder = createOutlineFinder();
   const complete = (markers) => wanted.length > 0 && wanted.every((id) => markers.some((m) => m.id === id));
-  let last = [], sinceFull = 0;
+  const follower = follow === undefined ? null : createMarkerFollower(markerBits(family, follow));
+  let last = [], sinceFull = 0, track = null; // track: { corners, side, velocity, t, readAt } of the followed marker
 
   function search(image, region, found) {
     const grey = finder.grey(image, region), long = Math.max(image.width, image.height);
@@ -134,23 +132,55 @@ export function createMarkerDetector(family = '5x5_100', { wanted = [] } = {}) {
     return { x, y, width: Math.min(width, Math.ceil(Math.max(...xs) + reach)) - x, height: Math.min(height, Math.ceil(Math.max(...ys) + reach)) - y };
   }
 
+  const usable = (region) => region.width > 2 * MIN_SIDE && region.height > 2 * MIN_SIDE;
+
+  /** Where the followed marker should be at time t: { corners, side }. */
+  function expected(t) {
+    const dt = t - track.t;
+    return { side: track.side, corners: track.corners.map((p) => ({ x: p.x + track.velocity.x * dt, y: p.y + track.velocity.y * dt })) };
+  }
+
+  function followBlurred(image, t) {
+    const at = expected(t), reach = track.side * Math.min(2.5, 0.5 + 1.5 * (t - track.t));
+    const region = around({ corners: at.corners, side: reach + track.side }, image);
+    if (!usable(region)) return null;
+    const grey = finder.grey(image, region);
+    const hit = follower(grey, at.corners.map((p) => ({ x: p.x - region.x, y: p.y - region.y })), track.velocity, reach, t - track.t);
+    if (!hit) return null;
+    const corners = hit.corners.map((p) => ({ x: p.x + region.x, y: p.y + region.y }));
+    return { id: follow, margin: 0, middle: centre(corners), side: sideOf(corners), corners, blurred: true };
+  }
+
+  function updateTrack(marker, t) {
+    if (!marker) { if (track && (t - track.t > LOST_AFTER_S || t - track.readAt > UNREAD_LIMIT_S)) track = null; return; }
+    const dt = track ? t - track.t : 0, was = track && centre(track.corners);
+    const velocity = dt > 0 ? { x: (marker.middle.x - was.x) / dt, y: (marker.middle.y - was.y) / dt } : { x: 0, y: 0 };
+    track = { corners: marker.corners, side: marker.side, velocity, t, readAt: marker.blurred ? track.readAt : t };
+  }
+
   return {
-    detect(image) {
+    detect(image, t) {
       let found = [];
-      const tracking = complete(last) && ++sinceFull < FULL_EVERY;
+      const following = follower && Number.isFinite(t);
+      const tracking = complete(last) && (++sinceFull < FULL_EVERY || last.some((m) => m.blurred));
       if (tracking) for (const marker of last) {
-        const region = around(marker, image);
-        if (region.width > 2 * MIN_SIDE && region.height > 2 * MIN_SIDE) search(image, region, found);
+        const region = around(following && track && marker.id === follow ? expected(t) : marker, image);
+        if (usable(region)) search(image, region, found);
       }
+      const unread = () => following && track && t > track.t && t - track.readAt <= UNREAD_LIMIT_S && !found.some((m) => m.id === follow);
+      const chase = () => { if (unread()) { const hit = followBlurred(image, t); if (hit) found.push(hit); } };
+      if (tracking) chase();
       if (!tracking || !complete(found)) {
         found = [];
         sinceFull = 0;
         search(image, { x: 0, y: 0, width: image.width, height: image.height }, found);
+        chase();
       }
       // One marker can be read from several nested outlines: keep the clearest reading.
       found.sort((m, n) => n.margin - m.margin);
       last = found.filter((m, i) => !found.slice(0, i).some((n) => n.id === m.id && Math.hypot(n.middle.x - m.middle.x, n.middle.y - m.middle.y) < m.side / 2));
-      return last.map(({ id, corners }) => ({ id, corners }));
+      if (following) updateTrack(last.find((m) => m.id === follow), t);
+      return last.map(({ id, corners, blurred }) => ({ id, corners, ...(blurred && { blurred }) }));
     },
   };
 }

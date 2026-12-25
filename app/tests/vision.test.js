@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSetup, setupError, setupGeometry, intrinsics } from '../src/vision/setup.js';
+import { completeSetup, defaultSetup, realSetup, setupError, setupGeometry, intrinsics } from '../src/vision/setup.js';
 import { upFromOrientation } from '../src/vision/gravity.js';
 import { createStationCalibrator } from '../src/vision/stationCalibrator.js';
 import { markerCornerModel } from '../src/vision/cameraCalibration.js';
@@ -43,6 +43,17 @@ for (const width of [1920, 720]) test(`phone calibration and reassigned roles re
   const expected = toStationFrame(station, -0.9, -0.3);
   assert.ok(Math.hypot(a.robot.u - expected.u, a.robot.w - expected.w) < 0.03);
   assert.equal(metricScene(calibration.status.cal, [], setupGeometry(setup)).robot, null);
+});
+
+test('the robot marker may be mounted turned; the real one points to the robot’s left', () => {
+  const setup = defaultSetup(), c = createStationCalibrator({ id: 0, size: setup.stationSize, height: setup.mounts.station.height });
+  for (let i = 0; i < 10; i++) c.push(detections(setup), settings());
+  const heading = (turn) => metricScene(c.status.cal, detections(setup), setupGeometry({ ...setup, mounts: { ...setup.mounts, robot: { ...setup.mounts.robot, turn } } })).robot.heading;
+  const quarter = heading(-90) - heading(0);
+  assert.ok(Math.abs(Math.atan2(Math.sin(quarter), Math.cos(quarter)) + Math.PI / 2) < 1e-6, `${quarter}`);
+  assert.equal(realSetup().mounts.robot.turn, -90);
+  const old = realSetup(); delete old.mounts.robot.turn; old.mounts.robot.height = 0.2;
+  assert.deepEqual([setupError(old), completeSetup(old).mounts.robot], ['', { height: 0.2, forward: 0, turn: -90 }]);
 });
 
 const settings = (over = {}) => ({ getIntrinsics: () => presetIntrinsics('tripod'), getUp: () => null, estimateFocal: false, ...over });

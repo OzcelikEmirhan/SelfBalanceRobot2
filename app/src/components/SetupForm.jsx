@@ -32,11 +32,16 @@ export default function SetupForm({ setup, onChange, locked, vision, version }) 
         <Field label="Robot depth (cm)" scale={100} value={setup.robotDepth} onChange={(v) => onChange({ ...setup, robotDepth: v })} />
         <Field label="Station marker ahead of centre (cm)" scale={100} value={setup.mounts.station.forward} onChange={mount('station', 'forward')} />
         <Field label="Robot marker ahead of axle (cm)" scale={100} value={setup.mounts.robot.forward} onChange={mount('robot', 'forward')} />
+        <label className="col-span-2 block text-sm">Right side of the robot marker faces the robot’s
+          <select className={input} value={setup.mounts.robot.turn ?? 0} onChange={(e) => mount('robot', 'turn')(Number(e.target.value))}>
+            {[[0, 'Front'], [-90, 'Left'], [180, 'Back'], [90, 'Right']].map(([turn, label]) => <option key={turn} value={turn}>{label}</option>)}
+          </select>
+        </label>
         <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-blue-900" checked={setup.estimateFocal} onChange={(e) => onChange({ ...setup, estimateFocal: e.target.checked })} /> Estimate the focal length from the station marker</label>
         <Field label="Focal length (px)" value={setup.focalPx} disabled={setup.estimateFocal} onChange={(v) => onChange({ ...setup, focalPx: v })} />
       </fieldset>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      <p className="my-3 text-sm text-slate-600">Lay all markers flat. The right side of the printed station marker must face out of the dock. The right side of the robot marker must face the robot’s driving direction.</p>
+      <p className="my-3 text-sm text-slate-600">Lay all markers flat. The right side of the printed station marker must face out of the dock.</p>
       {cal && <p className="mb-3 text-sm text-slate-600">Measured camera height: <b>{fmt(cal.cameraHeight * 100, 0)} cm</b>. Compare it with a tape measure. If it is off, distances are too. Focal length {fmt(cal.K.fx, 0)} px{vision.calibration.usedGravity ? '' : ', without the tilt sensor'}.</p>}
       <div className="flex gap-2">
         <Button disabled={locked} onClick={vision.recalibrate}>Measure again</Button>

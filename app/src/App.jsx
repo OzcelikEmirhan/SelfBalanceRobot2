@@ -3,7 +3,7 @@ import { useRobot } from './hooks/useRobot.js';
 import { useVision } from './hooks/useVision.js';
 import { useDeviceCamera } from './hooks/useDeviceCamera.js';
 import { useTestRun } from './hooks/useTestRun.js';
-import { defaultSetup, realSetup, setupError } from './vision/setup.js';
+import { completeSetup, defaultSetup, realSetup, setupError } from './vision/setup.js';
 import { drawSimCamera, SIM_CAMERA, SIM_CAMERA_UP } from './sim/drawCamera.js';
 import CameraView from './components/CameraView.jsx';
 import LiveValues from './components/LiveValues.jsx';
@@ -34,7 +34,7 @@ export default function App() {
   const [tab, setTab] = useState('test');
   const [simCamera, setSimCamera] = useState('drawn');
   const [confirmed, setConfirmed] = useState(false);
-  const [deviceSetup, setDeviceSetup] = useState(() => stored(SETUP_KEY, realSetup(), (v) => !setupError(v)));
+  const [deviceSetup, setDeviceSetup] = useState(() => completeSetup(stored(SETUP_KEY, realSetup(), (v) => !setupError(v))));
   const [setupVersion, setSetupVersion] = useState(0);
   const [silent, setSilent] = useState(false);
   const [saved, setSaved] = useState({ runs: [], error: '' });

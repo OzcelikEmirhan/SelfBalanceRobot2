@@ -5,7 +5,7 @@ import { measureMarker } from './cameraCalibration.js';
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
- * geometry: { ids: { robot }, mounts: { station, robot } ({ height, forward }),
+ * geometry: { ids: { robot }, mounts: { station, robot } ({ height, forward, turn }),
  *   stationDepth, robotDepth, inApproachRegion(u, w) }.
  * Returns { robot }, null when it is not detected.
  */
