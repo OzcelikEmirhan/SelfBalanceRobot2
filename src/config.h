@@ -213,14 +213,17 @@ constexpr float DOCK_V_MIN      = 10.0f;   // V, ped gerilimi (bolucu sonrasi de
 constexpr float DOCK_SETTLE_S   = 0.5f;
 constexpr float DOCK_EXTRA_DEG  = 5.0f;    // 19.12 son kontrol: ilk iki-ped temasi ~3.9 derecede (alt ped 0.6, ust ped 3.8); +5 -> ~8.9 derece (DOCK_LEAN_DEG ile sinirli). +1 ile ust ped ~0.5 N kalirdi
 constexpr float DOCK_LEAN_RATE  = 2.0f;    // derece/s, yaslanma hizi
-constexpr float TILT_START_DEG  = 5.0f;   // BEKLEME -> DENGE_TUT
-constexpr float START_HOLD_S    = 0.5f;
 #ifdef WITH_COMM    // adim7: bilgisayarsiz calisir, robot dik ve sakin tutulunca kendisi dengeye gecer (kullanici istegi, 25.12)
 constexpr bool     AUTO_BALANCE  = true;
+constexpr float    TILT_START_DEG = 10.0f;   // BEKLEME -> DENGE_TUT; AUTO_TH_DEG'den buyuk olmali
+constexpr float    START_HOLD_S  = 0.05f;    // s   25.12: 0.5 -> 0.05, dik tutulunca hemen baslasin (kullanici istegi)
 #else
 constexpr bool     AUTO_BALANCE  = false;
+constexpr float    TILT_START_DEG = 5.0f;    // BEKLEME -> DENGE_TUT
+constexpr float    START_HOLD_S  = 0.5f;
 #endif
-constexpr float    AUTO_TH_DEG   = 4.0f;     // deg   dengeye gecmek icin en cok egim
+constexpr float    AUTO_TH_DEG   = 8.0f;     // deg   dengeye gecmek icin en cok egim (25.12: 4 -> 8; robot yukluyken 3.4-5.4 derecede dengede duruyor, 4 baslatmiyordu)
 constexpr float    AUTO_THD_DPS  = 20.0f;    // deg/s
-constexpr uint32_t AUTO_STILL_MS = 1000;     // bu sure dik ve sakin kalmali
-constexpr uint32_t AUTO_RETRY_MS = 3000;     // dustukten sonra bekleme
+constexpr uint32_t AUTO_STILL_MS = 150;      // bu sure dik ve sakin kalmali (25.12: 1000 -> 150)
+constexpr uint32_t AUTO_RETRY_MS = 1000;     // dustukten sonra bekleme (25.12: 3000 -> 1000)
+constexpr uint32_t AUTO_RETRY_NOPWR_MS = 300;  // motor gucu yokken (acil stop basili) denendiyse: stop birakilinca hemen baslasin

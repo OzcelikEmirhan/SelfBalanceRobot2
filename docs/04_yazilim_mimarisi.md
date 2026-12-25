@@ -44,7 +44,7 @@ ESP-IDF Wi-Fi, lwIP (tcpip) ve esp_timer görevleri de çekirdek 0'da (Arduino s
 | Durum | Motor | Giriş | Çıkış |
 |---|---|---|---|
 | KALIBRASYON | kapalı | açılış | 2 s hareketsiz → gyro ofseti alındı |
-| BEKLEME | kapalı | kalibrasyon bitti / düştü / acil stop bırakıldı | robot elle dik tutulur, 0,5 s boyunca \|θ\| < 5° |
+| BEKLEME | kapalı | kalibrasyon bitti / düştü / acil stop bırakıldı | robot elle dik tutulur, 0,5 s boyunca \|θ\| < 5° (`adim7`: kendiliğinden, ~0,2 s boyunca < 8° ve < 20°/s) |
 | DENGE_TUT | açık | denge başladı / manevra bitti / DUR komutu | komut geldi |
 | HAREKET | açık | İLERİ/GERİ (±0,5 m) | hedefe varıldı → DENGE_TUT |
 | DONUS | açık | SOL/SAĞ (±90°) | açıya varıldı → DENGE_TUT |

@@ -738,7 +738,7 @@ static void serialTask(void*) {
   char line[24]; int n = 0;
   uint32_t lastEncBad = 0;
   bool readyRep = false, wdtRep = false;
-  bool autoOn = AUTO_BALANCE; uint32_t upMs = 0, armMs = 0, offMs = 0;   // kendi kendine dengeye gecme
+  bool autoOn = AUTO_BALANCE; uint32_t upMs = 0, armMs = 0, offMs = 0, retryMs = AUTO_RETRY_MS;   // kendi kendine dengeye gecme
   uint8_t lastMode = 255;
   uint32_t lastLog = 0, lastSlow = 0, lastCross = 0, lastBal = 0, lastTo = 0, lastI2c = 0;
   for (;;) {
@@ -854,7 +854,7 @@ static void serialTask(void*) {
     if (s.mode != lastMode) {
       Out.printf(">> mod: %s", modeName(s.mode));
       if (s.mode == M_FALLEN) Out.printf(" (%s)", cutName(s.cutReason));
-      if (s.mode == M_ARMED) Out.printf(" (robotu dik tut: |th| < %.0f deg, %.1f s)", TILT_START_DEG, START_HOLD_S);
+      if (s.mode == M_ARMED) Out.printf(" (robotu dik tut: |th| < %.0f deg, %.2f s)", TILT_START_DEG, START_HOLD_S);
       Out.println();
       lastMode = s.mode;
     }
@@ -868,7 +868,7 @@ static void serialTask(void*) {
       Out.printf(">> UYARI: gyro ile enkoder donusu uyusmuyor (enk L %ld R %ld), konum saglam teker + gyrodan\n", (long)s.encL, (long)s.encR);
     }
     uint32_t now = millis();
-    // Bilgisayarsiz calisma: robot dik ve sakin tutulunca dengeye gec; dusunce AUTO_RETRY_MS bekle, yine dik tutulunca devam et.
+    // Bilgisayarsiz calisma: robot dik ve sakin tutulunca dengeye gec; dusunce AUTO_RETRY_MS (motor gucu yoktuysa AUTO_RETRY_NOPWR_MS) bekle, yine dik tutulunca devam et.
     // Seri 'S' ve telefon acil stopu bunu kapatir ('B' yeniden acar). Kart acilirken robot dikse motorlar kendiliginden calisir!
     if (autoOn) {
       bool off = s.mode == M_IDLE || s.mode == M_FALLEN, hold = false;
@@ -876,8 +876,9 @@ static void serialTask(void*) {
       hold = phoneEstop || updating;
 #endif
       if (!off) offMs = now;
+      if (s.mode == M_FALLEN) retryMs = s.cutReason == CUT_NOPWR ? AUTO_RETRY_NOPWR_MS : AUTO_RETRY_MS;
       if (!off || hold || !s.ready || wdtTripped || fabsf(s.th) > AUTO_TH_DEG || fabsf(s.thd) > AUTO_THD_DPS) upMs = now;
-      if (off && now - upMs >= AUTO_STILL_MS && (offMs == 0 || now - offMs >= AUTO_RETRY_MS)) {
+      if (off && now - upMs >= AUTO_STILL_MS && (offMs == 0 || now - offMs >= retryMs)) {
         if (s.mode == M_FALLEN) { sendMode(M_IDLE); vTaskDelay(pdMS_TO_TICKS(20)); }
         else { Out.println(">> OTO: robot dik, dengeye geciliyor"); sendMode(M_ARMED); armMs = upMs = now; vTaskDelay(pdMS_TO_TICKS(20)); }
       }

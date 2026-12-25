@@ -68,6 +68,7 @@
 | 25.12 | Telefon uygulaması bu depoya alındı (`app/`) | Kullanıcı isteği: robot ve uygulama birlikte değişsin |
 | 25.12 | Kablosuz yazılım yükleme (`/guncelle`, `tools/wifi_yukle.py`), iki bölüm ve geri dönüş | Kullanıcı isteği: USB kablosuz çalışmak. Robotta USB ile taklit edildi: onaydan önce yeniden başlatılınca eski bölüme döndü, beklenince kalıcı oldu, watchdog kesmedi. Wi-Fi üzerinden gerçek yükleme henüz denenmedi |
 | 25.12 | `MOVE_D_MAX` 0,30 → 1,00 m; telefondan başlatılan hareket bağlantı koparsa durur | Kullanıcı isteği: uygulamadaki Robot Guidance testi robotu kendisi 1 m sürsün, kamera ölçsün. Hız aynı (0,15 m/s, ~8 s). Derlendi; robotta 1 m henüz denenmedi |
+| 25.12 | `adim7` dik tutulunca hemen dengeye geçer: bekleme 1,5 s → ~0,2 s (`AUTO_STILL_MS` 150, `START_HOLD_S` 0,05), düşünce 3 s → 1 s, motor gücü yokken denendiyse 0,3 s | Kullanıcı isteği. Eğim sınırı 4° → 8° (`TILT_START_DEG` 5 → 10): kayıtlarda robot 04:50'den beri 3,4–5,4° okurken dengede duruyor, 4° sınırı doğru konumda bile başlatmıyordu. Hız şartı aynı (20°/s). Açılıştaki 2 s gyro kalibrasyonu duruyor. Robot elde dik konumdan geçerken de başlayabilir: taşırken acil stop basılı olmalı |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven: Wi-Fi kanalı 1 mi? (paket biçimi 24.12'de belirlendi)
