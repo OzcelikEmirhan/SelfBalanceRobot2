@@ -1,12 +1,10 @@
-// Finished runs on the laptop's disk (§5.2: stored with a video, the measured values and the
+// Finished runs on the laptop's disk (§5.2: stored with the measured values and the
 // decision, in a form that cannot later be altered). The laptop evaluates the recorded data itself,
 // then signs data + result with a private key that never leaves it. Editing a saved file breaks the
 // signature. Saved runs are never overwritten. Someone who controls this laptop still has the key.
 import { createHash, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { evaluateRun } from '../src/eval/evaluateRun.js';
 import { taskById } from '../src/eval/spec.js';
 
@@ -55,17 +53,7 @@ export function createStore(dir) {
         } catch { return { id, intact: false }; }
       });
     },
-    /** The video must match the hash that was signed with the run, and can be saved only once. */
-    async saveVideo(id, stream) {
-      const run = store.get(id), target = videoFile(run);
-      if (!run.intact || !target || existsSync(target)) throw new Error('This run does not accept a video.');
-      const hash = createHash('sha256'), partial = `${target}.${process.hrtime.bigint()}.part`;
-      try {
-        await pipeline(stream, new Transform({ transform(chunk, _encoding, done) { hash.update(chunk); done(null, chunk); } }), createWriteStream(partial));
-        if (hash.digest('hex') !== run.record.video.sha256) throw new Error('The video does not match the run.');
-        renameSync(partial, target);
-      } finally { rmSync(partial, { force: true }); }
-    },
+    /** Runs from before 25 Dec 2026 have their video here; since then it stays on the phone. */
     async video(id) {
       const run = store.get(id), path = videoFile(run);
       if (!path || !existsSync(path)) return null;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TASKS, taskById } from '../eval/spec.js';
+import { SPEC, TASKS, taskById } from '../eval/spec.js';
 import { DRIVE } from '../robot/packet.js';
 import { Button, Card, Choice } from './ui.jsx';
 import { VERDICT, fmt } from './format.js';
@@ -14,7 +14,7 @@ export default function TestCard({ step, robot, simulated, onConfirm, vision, ca
   const [cm, setCm] = useState('15');
   const chosen = () => {
     if (taskId === 'motion') return { id: taskId, move, amount: move === 'left' || move === 'right' ? 90 : Number(cm) };
-    return { id: taskId, ...(taskId === 'robot-guidance' ? { direction } : {}) };
+    return taskId === 'robot-guidance' ? { id: taskId, direction, move: direction, amount: SPEC.guidanceCm } : { id: taskId };
   };
   const current = STEPS.findIndex(([key]) => key === step);
   return (
@@ -28,7 +28,7 @@ export default function TestCard({ step, robot, simulated, onConfirm, vision, ca
       {step === 'place' && <Place vision={vision} cameraStarted={cameraStarted} />}
       {step === 'test' && (progress
         ? <Running progress={progress} onEnd={onEnd} />
-        : <Choose {...{ taskId, setTaskId, direction, setDirection, move, setMove, cm, setCm }} blocker={taskId === 'motion' ? motionBlocker : blocker} onStart={() => onStart(chosen())} />)}
+        : <Choose {...{ taskId, setTaskId, direction, setDirection, move, setMove, cm, setCm }} blocker={taskById(taskId).appDrives ? motionBlocker : blocker} onStart={() => onStart(chosen())} />)}
       {step === 'result' && outcome.state === 'box' && <BoxQuestion onAnswer={onConfirmBox} />}
       {step === 'result' && outcome.state !== 'box' && <Result outcome={outcome} onRetrySave={onRetrySave} onNewTest={onNewTest} />}
     </Card>
@@ -122,8 +122,11 @@ function Result({ outcome, onRetrySave, onNewTest }) {
     <Checks result={outcome.result} />
     <p className="my-3 text-sm text-slate-600" role="status">
       {outcome.state === 'saving' && 'Saving to the laptop…'}
-      {outcome.state === 'saved' && (outcome.videoError ? `Result saved and signed. The video was not saved: ${outcome.videoError}` : `Saved and signed on the laptop${outcome.hasVideo ? ' with its video' : '. This browser could not record video'}.`)}
+      {outcome.state === 'saved' && 'Result saved on the laptop.'}
       {outcome.state === 'unsaved' && <span className="text-red-700">Not saved: {outcome.error}. Keep this page open and try again.</span>}
+    </p>
+    <p className="mb-3 break-words text-sm text-slate-600">
+      {outcome.video ? <>Video saved to this phone’s downloads as {outcome.video.name}. <a className="font-semibold text-blue-900 underline" href={outcome.video.url} download={outcome.video.name}>Save it again</a></> : 'This browser could not record a video.'}
     </p>
     <div className="flex gap-2">
       {outcome.state === 'unsaved' && <Button tone="primary" className="flex-1" onClick={onRetrySave}>Save again</Button>}

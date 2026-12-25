@@ -110,7 +110,7 @@ test('real robot: binary packets arrive decoded, bad ones are reported, and the 
     app.send(JSON.stringify({ robot: 'forward' })); // not a robot command: dropped
     app.send(JSON.stringify({ act: 'forward' })); // the real robot has no simulator actions
     app.send(JSON.stringify({ robot: { move: 'forward', amount: 15 } }));
-    for (const amount of [31, 0, -15, 15.5, '15', null]) app.send(JSON.stringify({ robot: { move: 'forward', amount } })); // not allowed: dropped
+    for (const amount of [101, 0, -15, 15.5, '15', null]) app.send(JSON.stringify({ robot: { move: 'forward', amount } })); // not allowed: dropped
     app.send(JSON.stringify({ robot: { move: 'toString', amount: 15 } }));
     app.send(JSON.stringify({ robot: 'stop' }));
     await next((m) => m.type === 'sent' && m.command === 'stop');
@@ -194,7 +194,7 @@ test('pages from other origins cannot use the bridge', async () => {
 
 test('moves sent from the app: text commands within the firmware limits', () => {
   assert.deepEqual([driveText('forward', 15), driveText('backward', 30), driveText('left', 90), driveText('right', 45)], ['ileri 15', 'geri 30', 'sol 90', 'sag 45']);
-  for (const [move, amount] of [['forward', 31], ['forward', 1], ['left', 181], ['left', 4], ['up', 15], [undefined, 15]]) assert.equal(driveText(move, amount), null);
+  for (const [move, amount] of [['forward', 101], ['forward', 1], ['left', 181], ['left', 4], ['up', 15], [undefined, 15]]) assert.equal(driveText(move, amount), null);
 });
 
 test('simulated robot: a move from the app covers its distance, a turn its angle, and stop cuts it short', async () => {

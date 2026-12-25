@@ -152,16 +152,7 @@ test('real detector worker switches dictionaries and detects source pixels with 
 });
 
 test('missing glove data is reported as not checked and does not block a pass', () => {
-  const make = (id) => createRunRecorder({ task: { id, direction: 'forward' }, startT: 0, commandsAvailable: false });
-  const guidance = make('robot-guidance');
-  for (let i = 0; i <= 80; i++) {
-    const t = i / 10;
-    guidance.addFrame(t, { u: 1 + Math.min(1, t / 5), w: 0, heading: 0, frontGap: 1, headingError: 0, inApproach: false });
-    if (i % 10 === 0) guidance.addPacket(t, { tilt: 0.2, battery: 12, charging: false });
-  }
-  const guided = evaluateRun({ ...guidance.finish(8, 'completed'), boxOnRobot: true });
-  assert.equal(guided.checks.find((c) => c.name === 'Glove commands').status, 'skipped');
-  assert.equal(guided.status, 'passed');
+  const make = (id) => createRunRecorder({ task: { id }, startT: 0, commandsAvailable: false });
   for (const operator of [undefined, false, true]) {
     const docking = make('charging');
     for (let i = 0; i <= 100; i++) {

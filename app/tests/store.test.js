@@ -49,12 +49,11 @@ test('editing a saved run is detected, even when data and verdict agree', () => 
   assert.equal(runs.find((r) => r.id === passed.id).intact, true);
 }));
 
-test('a video must match its run, is stored once, plays by byte range, and altering it is detected', () => withServer(async ({ dir, call }) => {
+test('videos are not accepted; one stored by an older version still plays by byte range, and altering it is detected', () => withServer(async ({ dir, call }) => {
   const { id } = await (await call('', { method: 'POST', body: JSON.stringify(balanceRecord()) })).json();
   assert.equal((await call(`/${id}/video`)).status, 404);
-  assert.equal((await call(`/${id}/video`, { method: 'PUT', body: 'another video' })).status, 400);
-  assert.equal((await call(`/${id}/video`, { method: 'PUT', body: video })).status, 201);
-  assert.equal((await call(`/${id}/video`, { method: 'PUT', body: video })).status, 400);
+  assert.equal((await call(`/${id}/video`, { method: 'PUT', body: video })).status, 404);
+  writeFileSync(join(dir, `${id}.mp4`), video);
   const part = await call(`/${id}/video`, { headers: { range: 'bytes=4-9' } });
   assert.equal(part.status, 206);
   assert.equal(await part.text(), 'really');

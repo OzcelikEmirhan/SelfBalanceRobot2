@@ -1,7 +1,7 @@
 // Records one test run as it happens: camera frames, telemetry packets and operator commands,
 // all on the caller's clock (seconds), stored relative to Start Test. Also decides when a task
 // has reached its completion condition so the run can end itself (§5.2).
-import { SPEC, ENGINEERING } from './spec.js';
+import { SPEC, ENGINEERING, taskById } from './spec.js';
 
 const r4 = (v) => (Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : v);
 const r3 = (v) => Math.round(v * 1e3) / 1e3;
@@ -12,14 +12,15 @@ const robotFields = (r) => r && {
 };
 
 /**
- * task: { id, direction?, move?, amount? } (move and amount: motion test, cm or degrees). startT: caller-clock time of Start Test. commandsAvailable: whether
+ * task: { id, direction?, move?, amount? } (move and amount: tasks the app drives, cm or degrees). startT: caller-clock time of Start Test. commandsAvailable: whether
  * glove commands will be reported by the robot. meta: free-form context stored in the record.
  */
 export function createRunRecorder({ task, startT, commandsAvailable = true, meta = {} }) {
   const frames = [], packets = [], commands = commandsAvailable ? [] : null;
   const rel = (t) => r3(t - startT);
   let startPose = null, stillSince = null, stillAt = null, dockedSeen = false, chargingAt = null;
-  const robotMoves = []; let commandAt = null, activeFrom = null, activeAt = null; // motion test
+  const appDrives = Boolean(taskById(task.id)?.appDrives), robotMoves = [];
+  let commandAt = null, activeFrom = null, activeAt = null; // of the move the app sent
   let chargedOnce = false, offAfterCharge = false, rechargedAt = null; // C3.4 off → on cycle
 
   const recorder = {
@@ -49,8 +50,8 @@ export function createRunRecorder({ task, startT, commandsAvailable = true, meta
     },
     /** ignored: the robot was docking itself and did not act on the command. */
     addCommand(t, name, ignored = false) { commands?.push(ignored ? { t: rel(t), name, ignored: true } : { t: rel(t), name }); },
-    /** Motion test: is it time to send the move? The robot is first watched standing still. */
-    commandDue: (now) => task.id === 'motion' && commandAt === null && now - startT >= ENGINEERING.motion.leadS,
+    /** Tasks the app drives: is it time to send the move? The robot is first watched standing still. */
+    commandDue: (now) => appDrives && commandAt === null && now - startT >= ENGINEERING.motion.leadS,
     markCommand(t) { commandAt = rel(t); },
     /** The robot's own account of a move (src/robot/moveLog.js). */
     addRobotMove(t, event) { if (commandAt !== null) robotMoves.push({ t: rel(t), ...event }); },
@@ -68,7 +69,7 @@ export function createRunRecorder({ task, startT, commandsAvailable = true, meta
     autoEnd(now) {
       const t = now - startT;
       if (task.id === 'static-balance') return t >= SPEC.staticBalanceS ? 'completed' : null;
-      if (task.id === 'motion') {
+      if (appDrives) {
         const last = packets.at(-1);
         if (last && ['fallen', 'emergency-stop'].includes(last.state)) return 'robot-stopped';
         if (activeFrom !== null && last.t - activeAt >= ENGINEERING.motion.settleS) return 'completed';
@@ -76,14 +77,12 @@ export function createRunRecorder({ task, startT, commandsAvailable = true, meta
         return t >= ENGINEERING.motion.timeLimitS ? 'time-limit' : null;
       }
       if (t >= ENGINEERING.timeLimitS) return 'time-limit';
-      const p = recorder.progress(now);
-      if (task.id === 'robot-guidance') return p.displacementM >= ENGINEERING.minTurnLegM && p.stillForS >= SPEC.guidanceStopS ? 'completed' : null;
       if (task.id === 'charging-indicator') return rechargedAt !== null && t >= rechargedAt + 1 ? 'completed' : null;
       // Charging / integrated: end shortly after charging is first reported at the dock.
       return chargingAt !== null && t >= chargingAt + 1 ? 'completed' : null;
     },
     finish(now, endReason, wallClock = new Date().toISOString()) {
-      return { version: 1, task: { ...task }, wallClock, durationS: r3(now - startT), endReason, frames, packets, commands, ...(task.id === 'motion' ? { commandAt, robotMoves } : {}), meta };
+      return { version: 1, task: { ...task }, wallClock, durationS: r3(now - startT), endReason, frames, packets, commands, ...(appDrives ? { commandAt, robotMoves } : {}), meta };
     },
   };
   return recorder;

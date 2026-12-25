@@ -10,7 +10,7 @@ const VIDEO_FORMATS = ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
 function recordVideo(stream) {
   try {
     const mimeType = VIDEO_FORMATS.find((type) => MediaRecorder.isTypeSupported(type));
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_500_000 }), chunks = [];
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 }), chunks = [];
     recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const stopped = new Promise((resolve) => { recorder.onstop = resolve; recorder.onerror = resolve; });
     recorder.start(1000);
@@ -30,19 +30,24 @@ async function request(path, options) {
   return body;
 }
 
-/** The laptop evaluates and signs the record; the video is uploaded after it and must match its hash. */
-async function save(record, video) {
-  if (video) record.video = { type: video.type, sha256: hexOf(await crypto.subtle.digest('SHA-256', await video.arrayBuffer())) };
-  const run = await request('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) });
-  let videoError = null;
-  if (video) await request(`/${run.id}/video`, { method: 'PUT', body: video }).catch((err) => { videoError = err.message; });
-  return { run, videoError };
+/** The laptop evaluates and signs the record. The video stays on the phone; its hash is signed with the record. */
+const save = (record) => request('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) });
+
+/** Hands the recording to the browser's downloads, unchanged. Returns { url, name } so it can be saved again. */
+function saveToPhone(blob, record) {
+  const at = new Date(record.wallClock), two = (n) => String(n).padStart(2, '0');
+  const name = `robot-${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}-${record.task.id}.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}`;
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  return { url: link.href, name };
 }
 
 /**
  * One test at a time. outcome describes the last finished test:
  *   { state: 'box', record }                                  waiting for confirmBox(true | false)
- *   { state: 'saving' | 'saved' | 'unsaved', record, result, ... }
+ *   { state: 'saving' | 'saved' | 'unsaved', record, result, video: { url, name } | null, ... }
  */
 export function useTestRun({ onSaved }) {
   const active = useRef(null);
@@ -50,15 +55,21 @@ export function useTestRun({ onSaved }) {
   const [outcome, setOutcome] = useState(null);
 
   const store = useCallback(async (record, video) => {
-    setOutcome({ record, result: evaluateRun(record), state: 'saving' });
+    setOutcome({ record, result: evaluateRun(record), state: 'saving', video });
     try {
-      const { run, videoError } = await save(record, video);
-      setOutcome({ record: run.record, result: run.result, state: 'saved', id: run.id, videoError, hasVideo: Boolean(video) });
+      const run = await save(record);
+      setOutcome({ record: run.record, result: run.result, state: 'saved', id: run.id, video });
       onSaved();
     } catch (err) {
       setOutcome({ record, result: evaluateRun(record), state: 'unsaved', error: err.message, video });
     }
   }, [onSaved]);
+  /** Once per test: the video goes to the phone, then the record to the laptop. */
+  const finish = useCallback(async (record, blob) => {
+    if (!blob) return store(record, null);
+    const video = saveToPhone(blob, record);
+    return store({ ...record, video: { type: blob.type, name: video.name, sha256: hexOf(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) } }, video);
+  }, [store]);
 
   const end = useCallback(async (reason) => {
     const run = active.current;
@@ -66,12 +77,12 @@ export function useTestRun({ onSaved }) {
     active.current = null;
     const record = run.recorder.finish(nowS(), reason);
     setProgress(null);
-    if (record.task.id === 'motion' && reason !== 'completed') run.stopRobot();
-    if (taskById(record.task.id).practice) { await store(record, await run.video.stop()); return; } // no medicine box to ask about
+    if (taskById(record.task.id).appDrives && reason !== 'completed') run.stopRobot();
+    if (taskById(record.task.id).practice) { await finish(record, await run.video.stop()); return; } // no medicine box to ask about
     setOutcome({ state: 'box', record, video: run.video.stop() });
-  }, [store]);
+  }, [finish]);
 
-  /** sendMove() and stopRobot() are used by the motion test, which commands the robot itself. */
+  /** sendMove() and stopRobot() are used by the tasks in which the app drives the robot. */
   const start = useCallback(({ task, stream, commandsAvailable, meta, sendMove, stopRobot }) => {
     if (active.current) return;
     active.current = { recorder: createRunRecorder({ task, startT: nowS(), commandsAvailable, meta }), video: recordVideo(stream), sendMove, stopRobot };
@@ -94,9 +105,9 @@ export function useTestRun({ onSaved }) {
   return {
     progress, outcome, start, end,
     /** The box's condition is part of the signed record, so it is asked before the verdict is shown. */
-    confirmBox: async (boxOnRobot) => store({ ...outcome.record, boxOnRobot }, await outcome.video),
+    confirmBox: async (boxOnRobot) => finish({ ...outcome.record, boxOnRobot }, await outcome.video),
     retrySave: () => store(outcome.record, outcome.video),
-    clear: () => setOutcome(null),
+    clear: () => { if (outcome?.video?.url) URL.revokeObjectURL(outcome.video.url); setOutcome(null); },
     addFrame: (t, metric, operatorActive) => active.current?.recorder.addFrame(t, metric.robot, operatorActive),
     addRobotMove: (t, event) => active.current?.recorder.addRobotMove(t, event),
     addPacket: (t, packet) => { active.current?.recorder.addPacket(t, packet); if (packet.command) active.current?.recorder.addCommand(t, packet.command); },

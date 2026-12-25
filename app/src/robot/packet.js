@@ -41,7 +41,7 @@ export const FLAGS = ['fallen', 'emergencyStop', 'lowBattery', 'imuFault', 'batt
 export const HELLO = 'p';
 export const ROBOT_TEXT = { emergencyStop: 'acil', release: 'birak', stop: 'dur' };
 // Single moves: "ileri 15" (cm), "sol 90" (degrees). The firmware refuses anything outside these limits.
-export const DRIVE = { distancesCm: [10, 15, 20, 30], cm: [2, 30], deg: [5, 180] };
+export const DRIVE = { distancesCm: [10, 15, 20, 30], cm: [2, 100], deg: [5, 180] };
 const DRIVE_TEXT = { forward: 'ileri', backward: 'geri', left: 'sol', right: 'sag' };
 
 /** The text command for one move, or null if the move or its amount (cm or degrees) is not allowed. */

@@ -176,6 +176,8 @@ void handleText(char* s) {
   else { CommCmd c; if (parseDrive(s, c)) commOnCommand(c); }
 }
 
+volatile uint32_t s_lastPhoneMs = 0;
+
 esp_err_t wsHandler(httpd_req_t* req) {
   if (req->method == HTTP_GET) {      // el sikisma
     int fd = httpd_req_to_sockfd(req);
@@ -195,6 +197,7 @@ esp_err_t wsHandler(httpd_req_t* req) {
   if (httpd_ws_recv_frame(req, &f, f.len) != ESP_OK) return ESP_FAIL;
   if (f.type == HTTPD_WS_TYPE_TEXT) {
     buf[f.len] = 0;
+    s_lastPhoneMs = millis();
     int fd = httpd_req_to_sockfd(req);
     if (addClientNew(fd)) note("WebSocket istemcisi mesajla tanindi (fd %d)", fd);
     handleText((char*)buf);
@@ -548,6 +551,7 @@ uint8_t commGloveRaw(bool& locked) {
   return c;
 }
 
+uint32_t commLastPhoneMs() { return s_lastPhoneMs; }
 uint32_t commClientCount() {
   int fds[WS_MAX_CLIENTS];
   return s_server ? copyClients(fds) : 0;

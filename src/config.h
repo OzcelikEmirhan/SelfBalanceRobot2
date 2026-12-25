@@ -146,7 +146,7 @@ constexpr float V_MAX     = 0.4f;      // m/s
 // Ilk hareket denemeleri (seri 'M', 24.12): yavas ve kisa
 constexpr float MOVE_V_MAX  = 0.15f;   // m/s
 constexpr float MOVE_A_MAX  = 0.3f;    // m/s^2
-constexpr float MOVE_D_MAX  = 0.30f;   // m
+constexpr float MOVE_D_MAX  = 1.00f;   // m      25.12: 0.30 -> 1.00, uygulamanin 1 m testi (sartname O1). Eldiven yine GLOVE_MOVE_M
 constexpr float MOVE_CHK_M  = 0.06f;   // referans bu kadar ilerleyince tekerlerin saydigi denetlenir (24.12: 0.03 kalkis gecikmesinde yanlis alarm verdi)
 constexpr float MOVE_PSI_OK_RAD = 0.1f; // hareket sirasinda sapma bundan kucukse saymayan enkoder kopuk sayilir
 constexpr float MOVE_ERR_M  = 0.08f;   // konum hatasi bunu asarsa hareket birakilir
@@ -190,6 +190,7 @@ constexpr int         WIFI_CHANNEL   = 1;            // eldiven kanal secmiyor: 
 constexpr int8_t    WIFI_TX_QDBM   = 34;  // verici gucu, 0,25 dBm birimi (34 = 8,5 dBm). 24.12: 20 dBm'de USB beslemede brownout reset
 constexpr int         WS_PORT        = 80;           // http://192.168.4.1 , ws://192.168.4.1/ws
 constexpr int         WS_MAX_CLIENTS = 2;
+constexpr uint32_t    PHONE_LINK_TIMEOUT_MS = 2500;  // telefondan baslatilan hareket surerken bu sure mesaj gelmezse DUR (uygulama her 1 s 'p' yollar)
 constexpr const char* OTA_PASS       = "denge-guncelle-2027";  // kablosuz yazilim yukleme (tools/wifi_yukle.py buradan okur)
 constexpr uint32_t    OTA_CONFIRM_MS = 10000;                  // yeni yazilim bu kadar sorunsuz calisinca kalici olur; once cokerse eskisine doner
 // Paket: 2 bayt {komut 0..4, sayac}, 10 Hz (github.com/silaklc/eldiven-alici). Eldiven bu sabit adrese gonderir;

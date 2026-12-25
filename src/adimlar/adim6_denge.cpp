@@ -685,6 +685,7 @@ static void gloveApply(uint8_t c) {            // eldiven yalniz hareket ettirir
 }
 
 // Telefondan hareket: eldivenle ayni yol (sendMove); dengede degilken kontrol dongusu reddeder.
+static bool phoneMove = false;                 // son hareket istegi telefondan: baglanti koparsa durdurulur
 static void phoneDrive(uint8_t c, int v) {
   if (c == 0) { Out.println(">> TELEFON: DUR"); sendMove(MK_STOP, 0); return; }
   const bool lin = c <= 2;
@@ -693,6 +694,7 @@ static void phoneDrive(uint8_t c, int v) {
   Out.printf(">> TELEFON: %s %d %s\n", gloveName(c), v, lin ? "cm" : "deg");
   const float d = lin ? v * 0.01f : v * DEG2RAD;                  // + ileri, + sola
   sendMove(lin ? MK_LIN : MK_TURN, (c == 1 || c == 3) ? d : -d);
+  phoneMove = true;
 }
 
 static void commPoll() {                       // serialTask dongusunden
@@ -700,8 +702,13 @@ static void commPoll() {                       // serialTask dongusunden
   while (commQ && xQueueReceive(commQ, &c, 0) == pdTRUE) {
     if (c.type == CC_ESTOP) { phoneEstop = true; sendMode(M_IDLE); Out.println(">> TELEFON: ACIL STOP (motorlar kapali, 'birak' ile coz)"); }
     else if (c.type == CC_RELEASE) { phoneEstop = false; Out.println(">> TELEFON: acil stop birakildi"); }
-    else if (c.type == CC_GLOVE) gloveApply(c.a);
+    else if (c.type == CC_GLOVE) { phoneMove = false; gloveApply(c.a); }
     else if (c.type == CC_DRIVE) phoneDrive(c.a, c.v);
+  }
+  if (phoneMove && millis() - commLastPhoneMs() > PHONE_LINK_TIMEOUT_MS) {
+    phoneMove = false;
+    const uint8_t st = getSnap().moveSt;
+    if (st == MV_RUN || st == MV_STOP) { Out.println(">> TELEFON: baglanti koptu, hareket durduruluyor"); sendMove(MK_STOP, 0); }
   }
   static uint32_t noteSeq = 0;
   char buf[96];

@@ -91,21 +91,11 @@ test('static balance: ending at 20 s fails the duration check; driving away fail
   assert.equal(byName(moved, 'Stayed in place').status, 'failed');
 });
 
-test('guidance: ~1 m forward then a 3 s stop passes; ends itself after the stop', () => {
-  // 0.35 m/s top speed: about 3 s of driving covers ~1 m including acceleration and braking.
-  const { record, ended } = run('robot-guidance', [{ s: 1 }, { drive: 1, s: 3.05 }, { s: 6 }], { direction: 'forward' });
-  const r = evaluateRun(record);
-  assert.equal(ended, 'completed');
+test('missing packets do not decide a test; a long silence is only mentioned', () => {
+  const r = evaluateRun(run('static-balance', [{ s: 40 }], { dropLinkAt: 10 }).record);
   assert.equal(r.status, 'passed', JSON.stringify(r.checks));
-  assert.ok(r.metrics.displacementM > 0.9 && r.metrics.displacementM < 1.1, `${r.metrics.displacementM}`);
-});
-
-test('guidance: too short, wrong direction and a lost link each fail', () => {
-  assert.equal(byName(evaluateRun(run('robot-guidance', [{ drive: 1, s: 1.5 }, { s: 6 }], { direction: 'forward' }).record), 'Distance travelled').status, 'failed');
-  const back = evaluateRun(run('robot-guidance', [{ drive: -1, s: 3.05 }, { s: 6 }], { direction: 'forward' }).record);
-  assert.equal(byName(back, 'Direction').status, 'failed');
-  const link = evaluateRun(run('robot-guidance', [{ s: 1 }, { drive: 1, s: 3.05 }, { s: 6 }], { direction: 'forward', dropLinkAt: 1.5 }).record);
-  assert.equal(byName(link, 'Telemetry link').status, 'failed');
+  assert.ok(!r.checks.some((c) => /telemetry|packet/i.test(c.name + c.detail)));
+  assert.match(byName(r, 'Balance').detail, /No robot data for \d/);
 });
 
 // Start inside the approach region, facing the station's contact face.
@@ -225,20 +215,20 @@ test('integrated: glove delivery with a turn, 5 s wait, then the robot docks its
 });
 
 /** Plays a motion test like the app does. actual: what the robot really does; delay: s before it reacts. */
-function motion(move, amount, { actual = amount, delay = 0.2, says = 'finished', state = 'balancing', direction = move } = {}) {
-  const rec = createRunRecorder({ task: { id: 'motion', move, amount }, startT: 50 });
+function motion(move, amount, { id = 'motion', actual = amount, delay = 0.2, says = 'finished', state = 'balancing', direction = move, refuses = false } = {}) {
+  const rec = createRunRecorder({ task: { id, move, amount }, startT: 50 });
   const turn = move === 'left' || move === 'right', sign = move === 'forward' || move === 'left' ? 1 : -1, takes = 1.5;
   let sentAt = null, ended = null, told = false;
   for (let i = 0; i < 700 && !ended; i++) {
     const t = 50 + i * 0.05;
-    if (rec.commandDue(t)) { rec.markCommand(t); sentAt = t; }
+    if (rec.commandDue(t)) { rec.markCommand(t); sentAt = t; if (refuses) rec.addRobotMove(t, { phase: 'refused' }); }
     const share = sentAt === null ? 0 : Math.max(0, Math.min(1, (t - sentAt - delay) / takes)), busy = share > 0 && share < 1;
     const done = share * actual * sign, along = turn ? 0 : done / 100, heading = 0.5 + (turn ? (done * Math.PI) / 180 : 0);
     if (i % 2 === 0) rec.addFrame(t, { u: 1 + along * Math.cos(0.5) + noise(0.005), w: along * Math.sin(0.5) + noise(0.005), heading: wrapAngle(heading + noise(0.007)), frontGap: 1, headingError: 1, inApproach: false });
     rec.addPacket(t, { tilt: 1, battery: 12, charging: false, state: busy ? (turn ? 'turning' : 'moving') : state, direction: busy ? direction : null });
     if (share === 1 && !told) { told = true; rec.addRobotMove(t, { phase: says, distanceCm: turn ? 0 : done, turnedDeg: turn ? done : 0 }); }
     ended = rec.autoEnd(t);
-    if (ended) return { ended, result: evaluateRun(JSON.parse(JSON.stringify(rec.finish(t, ended, 'test')))) };
+    if (ended) return { ended, result: evaluateRun({ ...JSON.parse(JSON.stringify(rec.finish(t, ended, 'test'))), boxOnRobot: true }) };
   }
   throw new Error('never ended');
 }
@@ -266,4 +256,18 @@ test('motion test: wrong distance, angle or direction, a slow or missing reactio
   assert.equal(silent.ended, 'no-response');
   assert.equal(silent.result.status, 'failed');
   assert.equal(motion('forward', 15, { state: 'fallen' }).ended, 'robot-stopped');
+});
+
+test('robot guidance: the app drives 1 m and the camera decides; 0.8–1.2 m passes and gives points', () => {
+  const guide = (options) => motion('forward', 100, { id: 'robot-guidance', ...options });
+  const { ended, result } = guide();
+  assert.equal(ended, 'completed');
+  assert.equal(result.status, 'passed', JSON.stringify(result.checks));
+  assert.equal(result.points, 5);
+  assert.equal(byName(result, 'Medicine box retained').status, 'passed');
+  assert.equal(guide({ actual: 85 }).result.status, 'passed');
+  for (const actual of [70, 130]) assert.equal(byName(guide({ actual }).result, 'Distance').status, 'failed'); // even if the robot says it finished
+  const refused = guide({ delay: 99, refuses: true });
+  assert.equal(refused.ended, 'no-response');
+  assert.match(byName(refused.result, 'Response').detail, /refused the move/);
 });

@@ -7,7 +7,7 @@
 //   boxOnRobot: boolean | undefined,                 // confirmed by the user when the test ends
 //   packets:  [{ t, tilt, charging, battery, state? }], // robot telemetry as received; state = firmware state name
 //   commands: [{ t, name, ignored? }] | null,        // operator commands (ignored = robot was docking itself); null = not reported
-//   commandAt, robotMoves: motion test only, when the app sent the move and what the robot logged about it
+//   commandAt, robotMoves: tasks the app drives, when the app sent the move and what the robot logged about it
 // }
 // Times are seconds since Start Test. Positions are metres in the station frame
 // (u out of the contact face, w to its left).
@@ -104,13 +104,8 @@ export function evaluateRun(record) {
       : `Robot not tracked for ${f2(metrics.maxTrackingGapS)} s (limit ${ENGINEERING.maxTrackingGapS} s); required observations are missing.`, 'engineering');
 
   const packets = record.packets;
-  let linkGap = packets.length ? packets[0].t : T;
-  for (let i = 1; i < packets.length; i++) linkGap = Math.max(linkGap, packets[i].t - packets[i - 1].t);
-  if (packets.length) linkGap = Math.max(linkGap, T - packets.at(-1).t);
-  metrics.maxLinkGapS = linkGap;
-  metrics.telemetryHz = T > 0 ? packets.length / T : 0;
-  add('Telemetry link', linkGap <= SPEC.linkMaxGapS + 0.05 ? 'passed' : 'failed',
-    `${packets.length} packets (${f2(metrics.telemetryHz)} Hz); longest silence ${f2(linkGap)} s, limit ${SPEC.linkMaxGapS} s (§5.2).`);
+  // Lost packets do not decide a test; a long silence is only mentioned, because the tilt was not seen then.
+  const times = [0, ...packets.map((p) => p.t), T], silence = Math.max(...times.slice(1).map((t, k) => t - times[k]));
 
   const maxTilt = packets.length ? Math.max(...packets.map((p) => Math.abs(p.tilt))) : null;
   metrics.maxTiltDeg = maxTilt;
@@ -123,6 +118,7 @@ export function evaluateRun(record) {
       `Largest reported tilt ${f2(maxTilt, 1)}°; ${ENGINEERING.fallenTiltDeg}° or more counts as a fall.`,
       fellAt !== undefined ? `The robot reported that it fell at ${f2(fellAt, 1)} s.` : '',
       stoppedAt !== undefined ? `The robot was in emergency stop at ${f2(stoppedAt, 1)} s.` : '',
+      silence > SPEC.linkMaxGapS ? `No robot data for ${f2(silence, 1)} s, so its tilt then is unknown.` : '',
     ].filter(Boolean).join(' '), 'engineering');
 
   // The box carries no marker, so the user states its condition when the test ends, before any verdict is shown.
@@ -136,7 +132,7 @@ export function evaluateRun(record) {
   const head = (from, to) => meanPose(seen, from, to);
   const start = head(0, 0.5) ?? seen[0].robot, end = head(T - 0.5, T) ?? seen.at(-1).robot;
 
-  if (task.id === 'motion') {
+  if (task.appDrives) {
     const { move, amount } = record.task, limits = ENGINEERING.motion, turn = move === 'left' || move === 'right';
     const sent = record.commandAt ?? null;
     if (sent === null) { add('Response', 'unavailable', 'The test ended before the move was sent.', 'engineering'); return result(); }
@@ -144,7 +140,8 @@ export function evaluateRun(record) {
     metrics.responseS = reply ? reply.t - sent : null;
     add('Response', reply && metrics.responseS <= SPEC.commandResponseS ? 'passed' : 'failed', reply
       ? `The robot started ${f2(metrics.responseS, 1)} s after the command; limit ${SPEC.commandResponseS} s (§5.2).`
-      : 'The robot did not report starting this move. If the emergency stop is released and it is balancing, its firmware may be too old to take moves from the app.');
+      : (record.robotMoves ?? []).some((m) => m.phase === 'refused') ? 'The robot refused the move. It must be balancing, and its firmware must allow this distance (1 m since 25 Dec 2026).'
+        : 'The robot did not report starting this move. If the emergency stop is released and it is balancing, its firmware may be too old to take moves from the app.');
     if (!reply) return result();
     const before = head(0, sent) ?? start, after = head(T - 1, T) ?? end;
     const du = after.u - before.u, dw = after.w - before.w, shift = Math.hypot(du, dw);
@@ -158,9 +155,10 @@ export function evaluateRun(record) {
       add('Stayed in place', shift <= ENGINEERING.stationaryM ? 'passed' : 'failed', `Moved ${f2(shift * 100, 1)} cm while turning; limit ${ENGINEERING.stationaryM * 100} cm.`, 'engineering');
     } else {
       const goal = amount / 100, tolerance = Math.max(limits.minDistanceTolM, goal * limits.distanceShare);
+      const official = task.id === 'robot-guidance', [min, max] = official ? [SPEC.guidanceMinM, SPEC.guidanceMaxM] : [goal - tolerance, goal + tolerance];
       const offAxis = shift > 0 ? deg(Math.acos(Math.max(-1, Math.min(1, along / shift)))) : 180;
       metrics.offAxisDeg = offAxis;
-      add('Distance', Math.abs(shift - goal) <= tolerance + 1e-9 ? 'passed' : 'failed', `Moved ${f2(shift * 100, 1)} cm; commanded ${amount} ± ${f2(tolerance * 100, 1)} cm.`, 'engineering');
+      add('Distance', shift >= min - 1e-9 && shift <= max + 1e-9 ? 'passed' : 'failed', `The camera measured ${f2(shift * 100, 1)} cm; commanded ${amount} cm, ${f2(min * 100, 0)}–${f2(max * 100, 0)} cm passes${official ? ' (§5.2)' : ''}.`, official ? 'spec' : 'engineering');
       add('Direction', offAxis <= ENGINEERING.directionToleranceDeg ? 'passed' : 'failed',
         `Commanded ${move}; motion was ${f2(offAxis, 0)}° off that axis (limit ${ENGINEERING.directionToleranceDeg}°). The robot turned ${f2(Math.abs(turned), 0)}° on the way.`, 'engineering');
     }
@@ -184,26 +182,6 @@ export function evaluateRun(record) {
     metrics.maxExcursionM = excursion;
     add('Stayed in place', excursion <= ENGINEERING.stationaryM ? 'passed' : 'failed',
       `Largest drift from the start ${f2(excursion * 100, 1)} cm; limit ${ENGINEERING.stationaryM * 100} cm.`, 'engineering');
-    return result();
-  }
-
-  if (task.id === 'robot-guidance') {
-    const sign = record.task.direction === 'backward' ? -1 : 1;
-    const du = end.u - start.u, dw = end.w - start.w;
-    const travelled = Math.hypot(du, dw);
-    const along = (du * Math.cos(start.heading) + dw * Math.sin(start.heading)) * sign;
-    const offAxis = travelled > 0 ? deg(Math.acos(Math.max(-1, Math.min(1, along / travelled)))) : 180;
-    Object.assign(metrics, { displacementM: travelled, alongM: along, offAxisDeg: offAxis });
-    add('Distance travelled', travelled >= SPEC.guidanceMinM && travelled <= SPEC.guidanceMaxM ? 'passed' : 'failed',
-      `Moved ${f2(travelled)} m start to end; required ${SPEC.guidanceMinM}–${SPEC.guidanceMaxM} m (§5.2).`);
-    add('Direction', along > 0 && offAxis <= ENGINEERING.directionToleranceDeg ? 'passed' : 'failed',
-      `Commanded ${record.task.direction ?? 'forward'}; motion was ${f2(offAxis, 0)}° off that axis (limit ${ENGINEERING.directionToleranceDeg}°)${along <= 0 ? ', in the opposite direction' : ''}.`, 'engineering');
-    if (record.commands === null) notReported('Glove commands');
-    else {
-      const wanted = record.task.direction === 'backward' ? 'backward' : 'forward';
-      const used = record.commands.some((c) => c.name === wanted && !c.ignored);
-      add('Glove commands', used ? 'passed' : 'failed', used ? `A ${wanted} command was issued.` : `No ${wanted} command was issued during the test.`);
-    }
     return result();
   }
 

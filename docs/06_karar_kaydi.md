@@ -67,6 +67,7 @@
 | 25.12 | Telefondan hareket komutu: `ileri/geri <cm>`, `sol/sag <derece>`, `dur` (WebSocket metin). Eldivenle aynı yolu kullanır, en çok 30 cm (`MOVE_D_MAX`) | Kullanıcı isteği: hareket testleri uygulamadan yapılacak. Robotta ilk denemede komuttan 0,2 s sonra harekete geçti; mesafe henüz cetvelle ya da kamerayla doğrulanmadı. Eldiven testleri (Ö2, Ö5) yine eldivenle |
 | 25.12 | Telefon uygulaması bu depoya alındı (`app/`) | Kullanıcı isteği: robot ve uygulama birlikte değişsin |
 | 25.12 | Kablosuz yazılım yükleme (`/guncelle`, `tools/wifi_yukle.py`), iki bölüm ve geri dönüş | Kullanıcı isteği: USB kablosuz çalışmak. Robotta USB ile taklit edildi: onaydan önce yeniden başlatılınca eski bölüme döndü, beklenince kalıcı oldu, watchdog kesmedi. Wi-Fi üzerinden gerçek yükleme henüz denenmedi |
+| 25.12 | `MOVE_D_MAX` 0,30 → 1,00 m; telefondan başlatılan hareket bağlantı koparsa durur | Kullanıcı isteği: uygulamadaki Robot Guidance testi robotu kendisi 1 m sürsün, kamera ölçsün. Hız aynı (0,15 m/s, ~8 s). Derlendi; robotta 1 m henüz denenmedi |
 
 ## Açık sorular (ekiple / diğer bölümlerle)
 - Eldiven: Wi-Fi kanalı 1 mi? (paket biçimi 24.12'de belirlendi)

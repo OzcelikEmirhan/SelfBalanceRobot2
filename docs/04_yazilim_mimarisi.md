@@ -95,7 +95,7 @@ Robot → telefon, 20 Hz, ikili, little-endian, 27 bayt (tip 1):
 | 25 | şarj | uint8 | 0/1 |
 | 26 | bayraklar | uint8 | b0 düştü, b1 acil, b2 düşük pil, b3 IMU hatası, b4 pil ölçümü yok, b5 denge açık, b6 eldiven bağlı, b7 watchdog |
 
-Telefon → robot (metin): `acil` (motorlar kapanır, B/T reddedilir), `birak`, `ileri <cm>` / `geri <cm>` (2–30), `sol <derece>` / `sag <derece>` (5–180), `dur`. Hareket komutları uygulamadaki hareket testi içindir (25.12) ve yalnız robot dengedeyken çalışır; şartnamenin eldiven testlerinde (Ö2, Ö5) hareket yalnız eldivenden verilir. Biçim telefon ekibiyle (Bilgisayar) ortak; robot tarafı belirler.
+Telefon → robot (metin): `acil` (motorlar kapanır, B/T reddedilir), `birak`, `ileri <cm>` / `geri <cm>` (2–100), `sol <derece>` / `sag <derece>` (5–180), `dur`. Telefondan başlatılan hareket sürerken `PHONE_LINK_TIMEOUT_MS` boyunca mesaj gelmezse robot durur. Hareket komutları uygulamadaki sürüş ve testler içindir (25.12) ve yalnız robot dengedeyken çalışır; şartnamenin eldiven testlerinde (Ö2, Ö5) hareket yalnız eldivenden verilir. Biçim telefon ekibiyle (Bilgisayar) ortak; robot tarafı belirler.
 
 ## Kablosuz yazılım yükleme (25.12)
 `python3 tools/wifi_yukle.py` derler, bilgisayar robotun Wi-Fi'ına geçince `POST /guncelle` ile yükler (başlık `X-Sifre` = `OTA_PASS`), sonra `GET /surum` ile doğru yazılımın çalıştığını denetler.

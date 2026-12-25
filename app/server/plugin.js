@@ -16,7 +16,7 @@ async function readJson(request) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-/** GET / · POST / · GET /:id · GET|PUT /:id/video */
+/** GET / · POST / · GET /:id · GET /:id/video */
 export function runsApi(store) {
   return async (request, response) => {
     const reply = (status, body) => {
@@ -32,7 +32,6 @@ export function runsApi(store) {
       if (method === 'GET' && !id) return reply(200, store.list());
       if (method === 'POST' && !id) return reply(201, store.save(await readJson(request)));
       if (method === 'GET' && !part) return reply(200, store.get(id));
-      if (method === 'PUT' && part === 'video') { await store.saveVideo(id, request); return reply(201, { ok: true }); }
       if (method === 'GET' && part === 'video') {
         const video = await store.video(id);
         if (!video) return reply(404, { error: 'No video was saved for this run.' });

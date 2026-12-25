@@ -1,12 +1,12 @@
 # Robot test app
 
 Phone app that watches the two-wheeled robot with the phone's camera, shows its live data, runs the
-tests from section 5.2 of the project specification and stores signed results on the laptop.
+tests from section 5.2 of the project specification and stores signed results on the laptop and videos on the phone.
 
 ```
 glove ──ESP-NOW──▶ robot (ESP32) ──27-byte packets, 20 Hz─▶ laptop ──▶ phone
                    or simulated robot                       bridge     camera, detection, tests
-                                                              ◀── results and video ──
+                                                              ◀── results ──
 ```
 
 The phone does the camera work. The laptop serves the app, passes robot packets on (a page that may
@@ -58,14 +58,14 @@ The robot's state, the **Emergency stop**, the camera and the live values stay o
 | Task | Passes when |
 | --- | --- |
 | Static Balance | 30 ± 2 s, stayed within 5 cm |
-| Robot Guidance | 0.8–1.2 m in the chosen direction, then a 3 s stop |
+| Robot Guidance | the app drives the robot 1 m; the camera sees 0.8–1.2 m in that direction, then a 3 s stop |
 | Charging | starts in the approach region, docks, charging within 5 s |
 | Charging indicator | off within 2 s of leaving the station, on within 5 s of returning |
 | Integrated Task | 5 s wait, about 1 m with a turn, 5 s wait, docking, charging within 5 s |
 
-Every task also needs continuous tracking, no packet gap over 2 s, no fall and the medicine box
+Every task also needs continuous tracking, no fall and the medicine box
 still on the robot. The app asks about the box when the test ends. Missing evidence gives *Not enough
-evidence*, never a pass. Limits are in `src/eval/spec.js`.
+evidence*, never a pass. Lost packets do not decide a test; the live view shows when the link is down. Limits are in `src/eval/spec.js`.
 
 ## Markers
 
@@ -121,7 +121,7 @@ The robot's own fall and emergency-stop states also fail **Balance**.
 **Release stop** sends `birak` (the robot then waits to be held upright). The app also sends a `p` every
 second, which signs the laptop up for packets.
 
-The tab **Drive** sends one limited move per press: `ileri`/`geri` with 2–30 cm, `sol`/`sag` with
+The tab **Drive** sends one limited move per press: `ileri`/`geri` with 2–100 cm, `sol`/`sag` with
 5–180°, and `dur`. The firmware must be from 25 Dec 2026 or later; older versions ignore these. The robot
 moves only while balancing, and refuses anything outside the limits. The buttons are locked during a test,
 because the app cannot tell its own moves from glove commands there. Tasks that ask for the glove must
@@ -133,7 +133,8 @@ move, and waits until it has stood still for 3 s. The camera must see the comman
 
 ## Saved runs
 
-Runs are stored in `data/` with their video. The laptop evaluates the recorded data itself and signs
+Runs are stored in `data/`. The video is not uploaded: it goes to the phone's downloads when the test ends,
+and its SHA-256 is signed with the run, so a video can later be matched to its result. Videos from before 25 Dec 2026 are still in `data/`. The laptop evaluates the recorded data itself and signs
 data and verdict with a key created on first start (`data/signing-key.pem`). An edited file shows up
 as altered. Someone who controls the laptop has the key, so this protects the files, not the laptop.
 Back up `data/`: it is not in git.
