@@ -4,7 +4,7 @@ import { fmt } from './format.js';
 import { Button, Card, Choice } from './ui.jsx';
 
 const RESULT = {
-  started: () => 'Moving…', refused: () => 'The robot refused the move.',
+  started: () => 'Moving…', refused: (m) => (m.reason === 'too-far' ? 'The robot’s firmware does not allow this distance. Load the latest firmware.' : 'The robot refused the move.'),
   finished: (m) => `Move finished. ${measured(m)}`, stopped: (m) => `Move stopped. ${measured(m)}`,
   aborted: (m) => `The robot gave up the move: a wheel sensor did not count or it was too far off. ${measured(m)}`,
 };

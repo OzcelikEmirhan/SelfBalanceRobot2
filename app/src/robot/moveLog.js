@@ -5,14 +5,14 @@
 const PHASES = { basladi: 'started', BITTI: 'finished', DURDU: 'stopped', BIRAKILDI: 'aborted', RED: 'refused' };
 
 /**
- * Returns read(line) → { phase, distanceCm?, turnedDeg? } or null. Distances are the robot's own
+ * Returns read(line) → { phase, distanceCm?, turnedDeg?, reason? } or null. Distances are the robot's own
  * measurement (wheels and gyro) since the move started. The firmware repeats the result of the
  * previous move when a new one is requested; an ending without a start is therefore ignored.
  */
 export function createMoveReader() {
   let start = null;
   return (line) => {
-    if (/^\?\? TELEFON: hareket reddedildi/.test(line)) return { phase: 'refused' };
+    if (/^\?\? TELEFON: hareket reddedildi/.test(line)) return /sinir disi/.test(line) ? { phase: 'refused', reason: 'too-far' } : { phase: 'refused' };
     const m = /^>> hareket (\w+)[^|]*\| x ([+-]?\d+) mm[^|]*\| psi ([+-]?[\d.]+)/.exec(line);
     const phase = m && PHASES[m[1]];
     if (!phase) return null;

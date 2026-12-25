@@ -1,4 +1,4 @@
-import { ROLES, defaultSetup, setupError } from '../vision/setup.js';
+import { ROLES, realSetup, setupError } from '../vision/setup.js';
 import { Button, Fold } from './ui.jsx';
 import { fmt } from './format.js';
 
@@ -40,7 +40,7 @@ export default function SetupForm({ setup, onChange, locked, vision, version }) 
       {cal && <p className="mb-3 text-sm text-slate-600">Measured camera height: <b>{fmt(cal.cameraHeight * 100, 0)} cm</b>. Compare it with a tape measure. If it is off, distances are too. Focal length {fmt(cal.K.fx, 0)} px{vision.calibration.usedGravity ? '' : ', without the tilt sensor'}.</p>}
       <div className="flex gap-2">
         <Button disabled={locked} onClick={vision.recalibrate}>Measure again</Button>
-        <Button disabled={locked} onClick={() => onChange(defaultSetup(), true)}>Restore defaults</Button>
+        <Button disabled={locked} onClick={() => onChange(realSetup(), true)}>Restore defaults</Button>
       </div>
     </Fold>
   );

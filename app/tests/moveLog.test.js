@@ -14,5 +14,6 @@ test('a move is read from the firmware log, measured from where it started', () 
   read('>> hareket basladi | x +0 mm, ref +0 mm | psi +0.0, ref +0.0 deg | enk L 5 R 6');
   assert.equal(read('>> hareket BIRAKILDI: teker saymiyor ya da konum hatasi buyuk | x -30 mm, ref -90 mm | psi +0.0, ref +0.0 deg | enk L 5 R 6').phase, 'aborted');
   assert.deepEqual(read('>> hareket RED: once denge (B) | x +0 mm, ref +0 mm | psi +0.0, ref +0.0 deg | enk L 5 R 6'), { phase: 'refused' });
+  assert.deepEqual(read('?? TELEFON: hareket reddedildi, GERI 100 sinir disi'), { phase: 'refused', reason: 'too-far' });
   assert.deepEqual(read("?? TELEFON: hareket reddedildi, acil stop acik ('birak')"), { phase: 'refused' });
 });

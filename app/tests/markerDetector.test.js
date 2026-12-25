@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMarkerDetector, markerBits } from '../src/vision/markerDetector.js';
+import { realSetup, setupError } from '../src/vision/setup.js';
 
 let seed = 5;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -63,4 +64,16 @@ test('tracking follows a moving marker, survives a jump and notices when one is 
   for (let i = 0; i < 15; i++) { const at = { x: 200 + i * 12, y: 300 }; assert.ok(see(at.x, at.y).some((m) => m.id === 2 && near(m, at)), `step ${i}`); }
   assert.ok(see(560, 80).some((m) => m.id === 2 && near(m, { x: 560, y: 80 })));
   assert.deepEqual(detector.detect(scene([fixed])).map((m) => m.id), [1]);
+});
+
+test('the printed markers of the real robot and station are the defaults and are read in any orientation', () => {
+  const setup = realSetup();
+  assert.equal(setupError(setup), '');
+  assert.deepEqual([setup.family, setup.ids, setup.stationSize], ['legacy', { station: 1, robot: 0 }, 0.033]);
+  const detector = createMarkerDetector(setup.family, { wanted: Object.values(setup.ids) });
+  for (let turn = 0.05; turn < 6.2; turn += 0.5) {
+    const a = { id: 1, x: 200, y: 150, side: 24, turn }, b = { id: 0, x: 420, y: 300, side: 24, turn: turn + 1 };
+    const found = detector.detect(scene([a, b]));
+    for (const m of [a, b]) assert.ok(found.some((f) => f.id === m.id && near(f, m)), `marker ${m.id} at turn ${turn.toFixed(2)}`);
+  }
 });

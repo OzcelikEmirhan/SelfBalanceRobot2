@@ -140,7 +140,8 @@ export function evaluateRun(record) {
     metrics.responseS = reply ? reply.t - sent : null;
     add('Response', reply && metrics.responseS <= SPEC.commandResponseS ? 'passed' : 'failed', reply
       ? `The robot started ${f2(metrics.responseS, 1)} s after the command; limit ${SPEC.commandResponseS} s (§5.2).`
-      : (record.robotMoves ?? []).some((m) => m.phase === 'refused') ? 'The robot refused the move. It must be balancing, and its firmware must allow this distance (1 m since 25 Dec 2026).'
+      : (record.robotMoves ?? []).some((m) => m.reason === 'too-far') ? `The app sent "${move} ${amount} ${turn ? 'degrees' : 'cm'}", but the robot’s firmware does not allow that much. Load the latest firmware onto the robot.`
+      : (record.robotMoves ?? []).some((m) => m.phase === 'refused') ? 'The robot refused the move. It must be balancing, with the emergency stop released.'
         : 'The robot did not report starting this move. If the emergency stop is released and it is balancing, its firmware may be too old to take moves from the app.');
     if (!reply) return result();
     const before = head(0, sent) ?? start, after = head(T - 1, T) ?? end;

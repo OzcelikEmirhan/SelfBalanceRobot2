@@ -221,7 +221,7 @@ function motion(move, amount, { id = 'motion', actual = amount, delay = 0.2, say
   let sentAt = null, ended = null, told = false;
   for (let i = 0; i < 700 && !ended; i++) {
     const t = 50 + i * 0.05;
-    if (rec.commandDue(t)) { rec.markCommand(t); sentAt = t; if (refuses) rec.addRobotMove(t, { phase: 'refused' }); }
+    if (rec.commandDue(t)) { rec.markCommand(t); sentAt = t; if (refuses) rec.addRobotMove(t, { phase: 'refused', reason: 'too-far' }); }
     const share = sentAt === null ? 0 : Math.max(0, Math.min(1, (t - sentAt - delay) / takes)), busy = share > 0 && share < 1;
     const done = share * actual * sign, along = turn ? 0 : done / 100, heading = 0.5 + (turn ? (done * Math.PI) / 180 : 0);
     if (i % 2 === 0) rec.addFrame(t, { u: 1 + along * Math.cos(0.5) + noise(0.005), w: along * Math.sin(0.5) + noise(0.005), heading: wrapAngle(heading + noise(0.007)), frontGap: 1, headingError: 1, inApproach: false });
@@ -269,5 +269,5 @@ test('robot guidance: the app drives 1 m and the camera decides; 0.8–1.2 m pas
   for (const actual of [70, 130]) assert.equal(byName(guide({ actual }).result, 'Distance').status, 'failed'); // even if the robot says it finished
   const refused = guide({ delay: 99, refuses: true });
   assert.equal(refused.ended, 'no-response');
-  assert.match(byName(refused.result, 'Response').detail, /refused the move/);
+  assert.match(byName(refused.result, 'Response').detail, /forward 100 cm.*Load the latest firmware/);
 });

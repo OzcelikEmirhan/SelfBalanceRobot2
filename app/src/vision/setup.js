@@ -2,6 +2,7 @@
 // All markers must lie flat (level).
 import { MARKERS, MARKER_MOUNTS, STATION, ROBOT } from '../sim/simConfig.js';
 
+/** The simulation's markers. */
 export function defaultSetup() {
   return {
     family: '5x5_100', ids: Object.fromEntries(Object.entries(MARKERS).map(([role, m]) => [role, m.id])),
@@ -9,6 +10,11 @@ export function defaultSetup() {
     mounts: structuredClone(MARKER_MOUNTS), stationDepth: STATION.depth, robotDepth: ROBOT.body.depth,
     estimateFocal: true, focalPx: 950,
   };
+}
+
+/** The markers printed for the real robot and station: original ArUco, station 1, robot 0, black square 3.3 cm. */
+export function realSetup() {
+  return { ...defaultSetup(), family: 'legacy', ids: { station: 1, robot: 0 }, stationSize: 0.033 };
 }
 
 export function setupError(setup) {

@@ -69,7 +69,8 @@ evidence*, never a pass. Lost packets do not decide a test; the live view shows 
 
 ## Markers
 
-Defaults: OpenCV 5×5 (100) with ID 0 station (15 cm), 1 robot (10 cm). The medicine box has no marker.
+Defaults: original ArUco with ID 1 on the station and 0 on the robot, black square 3.3 cm. The simulation
+uses its own markers (OpenCV 5×5, ID 0 station, 1 robot). The medicine box has no marker.
 Lay them flat and keep a white margin. The right side of the printed station marker faces out of the
 dock; the right side of the robot marker faces the driving direction. Enter your real IDs, sizes and heights under
 **Marker setup**: distances depend on them. Compare the camera height shown there with a tape

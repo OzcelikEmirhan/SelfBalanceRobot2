@@ -3,7 +3,7 @@ import { useRobot } from './hooks/useRobot.js';
 import { useVision } from './hooks/useVision.js';
 import { useDeviceCamera } from './hooks/useDeviceCamera.js';
 import { useTestRun } from './hooks/useTestRun.js';
-import { defaultSetup, setupError } from './vision/setup.js';
+import { defaultSetup, realSetup, setupError } from './vision/setup.js';
 import { drawSimCamera, SIM_CAMERA, SIM_CAMERA_UP } from './sim/drawCamera.js';
 import CameraView from './components/CameraView.jsx';
 import LiveValues from './components/LiveValues.jsx';
@@ -21,6 +21,9 @@ const SIM_SETUP = { ...defaultSetup(), estimateFocal: false, focalPx: SIM_CAMERA
 
 const TABS = [['test', 'Test'], ['drive', 'Drive'], ['more', 'More']];
 
+// Changed on 25 Dec 2026 with the defaults, so phones drop the old 15 cm marker size they had saved.
+const SETUP_KEY = 'marker-setup';
+
 const stored = (key, fallback, valid) => {
   try { const value = JSON.parse(localStorage.getItem(key)); return valid(value) ? value : fallback; } catch { return fallback; }
 };
@@ -31,7 +34,7 @@ export default function App() {
   const [tab, setTab] = useState('test');
   const [simCamera, setSimCamera] = useState('drawn');
   const [confirmed, setConfirmed] = useState(false);
-  const [deviceSetup, setDeviceSetup] = useState(() => stored('setup', defaultSetup(), (v) => !setupError(v)));
+  const [deviceSetup, setDeviceSetup] = useState(() => stored(SETUP_KEY, realSetup(), (v) => !setupError(v)));
   const [setupVersion, setSetupVersion] = useState(0);
   const [silent, setSilent] = useState(false);
   const [saved, setSaved] = useState({ runs: [], error: '' });
@@ -91,7 +94,7 @@ export default function App() {
   const changeCamera = (kind) => { device.stop(); setSimCamera(kind); };
   const changeSetup = (next, rebuildForm) => {
     setDeviceSetup(next);
-    if (!setupError(next)) store('setup', next);
+    if (!setupError(next)) store(SETUP_KEY, next);
     if (rebuildForm) setSetupVersion((v) => v + 1);
   };
   const startTest = (task) => {
